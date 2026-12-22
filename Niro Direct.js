@@ -1293,8 +1293,8 @@ async function kiaRaw(path, method, body, extra) {
   return { json, headers: req.response ? req.response.headers : {}, code };
 }
 const kiaOk = (j) => !j.status || Number(j.status.statusCode) === 0;
-const kiaBadSession = (j) => !!j.status && Number(j.status.statusCode) === 1 && Number(j.status.errorType) === 1 && [1003, 1005].indexOf(Number(j.status.errorCode)) >= 0;
 const kiaMsg = (j) => (j.status && (j.status.errorMessage || j.status.errorDesc)) || "Kia said no";
+const kiaBadSession = (j) => !kiaOk(j) && ((Number(j.status.statusCode) === 1 && Number(j.status.errorType) === 1 && [1003, 1005].indexOf(Number(j.status.errorCode)) >= 0) || /invalid vehicle for current session/i.test(kiaMsg(j)));
 
 const kiaPrompt = async (title, msg, fields, action) => {
   const a = new Alert();
@@ -1314,6 +1314,9 @@ async function kiaSetupCreds() {
   return true;
 }
 
+// Kia's vehicle key only works with the session it came from, so a new session drops the old key and kiaCall gets a new one.
+const kiaNewSession = (sid) => { kdel(KK.vin); kset(KK.sid, sid); };
+
 // Signs in. Uses the saved refresh token first. If Kia wants a one-time code, asks for it (only when interactive).
 async function kiaLogin(interactive) {
   const user = kget(KK.user), pass = kget(KK.pass);
@@ -1323,7 +1326,7 @@ async function kiaLogin(interactive) {
   const rm = kget(KK.rm);
   const first = await kiaRaw("prof/authUser", "POST", { deviceKey: dev, deviceType: 2, userCredential: cred, tncFlag: 1 }, rm ? { rmtoken: rm } : {});
   let sid = hget(first.headers, "sid");
-  if (sid) { kset(KK.sid, sid); return true; }
+  if (sid) { kiaNewSession(sid); return true; }
   const otpKey = first.json.payload && first.json.payload.otpKey;
   if (!otpKey) throw new Error(kiaMsg(first.json));
   if (!interactive) throw new Error("Kia needs a sign-in code. Open More, then Sign in to Kia.");
@@ -1349,7 +1352,7 @@ async function kiaLogin(interactive) {
   const fin = await kiaRaw("prof/authUser", "POST", { deviceKey: dev, deviceType: 2, userCredential: cred }, { sid: sid2, rmtoken: rm2 });
   sid = hget(fin.headers, "sid");
   if (!sid) throw new Error(kiaMsg(fin.json));
-  kset(KK.sid, sid);
+  kiaNewSession(sid);
   if (rm2) kset(KK.rm, rm2);
   return true;
 }
