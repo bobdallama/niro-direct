@@ -59,7 +59,15 @@ iOS does not let apps run in the background, so nothing starts the car on its ow
 The app starts climate when an event with an address begins within your lead time (default 30 min). In Schedules, tap an event for driving directions (More, **Maps app** switches between Apple Maps, Google Maps and Waze), or tap Active next to it to skip it. Home shows the next event with an address, even if you skipped it, with the start and leave times once Shortcuts has sent a drive time, and tapping On or Off there switches calendar climate. Go to More, Calendars to choose which calendars are used (all are on to begin with). On its own, it uses a fixed lead time, not live drive time. Set the lead time (More, **Start before the event**) to at least your drive time plus 15 minutes.
 
 ### Optional: use the drive time from Apple Maps
-Instead of a fixed lead time, Shortcuts can look up the drive and the app starts climate when it is nearly time to leave. Make a shortcut with these actions:
+Instead of a fixed lead time, Shortcuts can look up the drive and the app starts climate when it is nearly time to leave.
+
+**Ready-made shortcuts.** Your script must be named exactly "Niro Direct". Open these on your iPhone, in this order:
+1. [Niro Auto Climate](https://www.icloud.com/shortcuts/69114793349e40d1a1b09e9c9f9ae301): looks up the drive and starts climate. After adding it, run it once and allow what it asks for.
+2. [Run Every 15 Minutes](https://www.icloud.com/shortcuts/6666ff5a41b94062a133c28fffc5f514): runs the first one at the times you choose. It needs iOS 27, because older versions cannot share the times. It has every 15 minutes of the day, and **all of them arrive switched off**. Turn on **Enabled** only for the times around when you leave, and leave Notify off. To leave at about 8:00, turn on 7:30, 7:45 and 8:00. You can ignore or delete the rest.
+
+If a step has lost its script or shortcut, tap it and pick Niro Direct or Niro Auto Climate again. Then skip to the paragraph after the steps below.
+
+**Or build it yourself.** Make a shortcut with these actions:
 1. **Run Script**: Niro Direct, text `nextaddress`. This returns the address of your next event in the next 6 hours, which covers drives up to about 5½ hours. Turn **Allow Long Running** off for this step.
 2. **If** the Script Result **has any value**. Put steps 3 and 4 between If and Otherwise. If it shows "File Size", tap that and change the type to Text.
 3. **Get Travel Time**: driving, from Current Location to the Script Result.

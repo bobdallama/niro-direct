@@ -6,7 +6,13 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.4-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.4-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+// Shown by What's new in More. Update it with every version, together with the README.
+const WHATS_NEW = [
+  "Add the calendar climate shortcut and its timer from More, Calendar climate. The timer's times arrive switched off, so turn on the ones around when you leave.",
+  "Sections close again when you go to another screen.",
+  "What's new, under More, shows the changes in the version you have.",
+];
 
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
@@ -1641,7 +1647,7 @@ async function tableApp() {
   const bg = (row) => { row.backgroundColor = col(TBG); return row; };
   let folded = false; // while true, new rows are left out (closed sections)
   let lined = false; // true when a screen ends with a closed section, which already has a line under it
-  const openSecs = {}; // sections opened or closed by hand since the app was opened
+  const openSecs = {}; // sections opened or closed by hand on this screen
   const add = (row) => { row.dismissOnSelect = false; if (!folded) table.addRow(bg(row)); return row; };
   const setStatus = (m) => { status = m; build(); };
   toastRef = (m) => setStatus(m);
@@ -2273,6 +2279,8 @@ async function tableApp() {
     setting("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time starts. Match how far apart yours are. Tap to change.", null, () => {
       const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
     });
+    setting("Get the climate shortcut", "Step 1. Adds Niro Auto Climate to Shortcuts", null, () => Safari.open(SHORTCUT_CLIMATE));
+    setting("Get the 15-minute timer", "Step 2. Then turn on the times around when you leave", null, () => Safari.open(SHORTCUT_TIMER));
     setting("Open Shortcuts", "Set up or run your climate shortcut and automations", col(P.cyan), () => Safari.open("shortcuts://"));
     foldSection("Walk-away lock");
     setting("Set up walk-away lock", "Locks the car after your iPhone disconnects from it", null, async () => {
@@ -2300,6 +2308,7 @@ async function tableApp() {
     if (endFold()) line(); // the rest is always shown
     if (update) setting("Version " + verText(update.v) + " is available", "Tap to see what's new and install it", col(P.green), checkUpdates);
     else setting("Check for updates", "Gets new versions of this app from GitHub", null, checkUpdates);
+    setting("What's new", "Changes in version " + verText(APP_VERSION), null, () => note("What's new in " + verText(APP_VERSION), WHATS_NEW.map((x) => "• " + x).join("\n\n")));
     const beta = !!getSet().beta;
     setting("Beta updates: " + (beta ? "On" : "Off"), beta ? "Check for updates also finds test versions" : "Try new features before everyone else", beta ? col(P.green) : null, async () => {
       const save = (on) => { const s = getSet(); s.beta = on; putSet(s); setStatus("✓ Beta updates: " + (on ? "on" : "off")); };
@@ -2327,6 +2336,9 @@ async function tableApp() {
   function build() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
+    // A new screen starts with its sections closed. The calendar and color lists belong to More, so its open section stays open.
+    const picker = (t) => t === "calpick" || t === "carcolor";
+    if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
     folded = false; lined = false;
     table.removeAllRows();
@@ -2352,6 +2364,11 @@ async function tableApp() {
 }
 
 
+
+// ---------- Ready-made shortcuts ----------
+// iCloud links that open the shortcut in Shortcuts, where the person looks at it and chooses to add it.
+const SHORTCUT_CLIMATE = "https://www.icloud.com/shortcuts/69114793349e40d1a1b09e9c9f9ae301";
+const SHORTCUT_TIMER = "https://www.icloud.com/shortcuts/6666ff5a41b94062a133c28fffc5f514";
 
 // ---------- App updates ----------
 // Runs when the app opens and when tapped, never from widgets or Shortcuts. Reads this app's public GitHub page and sends nothing about you or the car.
