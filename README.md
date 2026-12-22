@@ -54,16 +54,16 @@ iOS does not let apps run in the background, so nothing starts the car on its ow
 2. Shortcuts, Automation, new Time of Day automation, set about 30 minutes before you usually leave. Add one automation for each departure time.
 3. Action: **Run Script**, choose Niro Direct, text `calendar` (see below). Choose **Run Immediately**, or turn off "Ask Before Running" on older iOS versions.
 
-**Sending text to the script:** tap the arrow on the Run Script action, set **Input Type** to **Text** and type the word. Older Scriptable versions have a **Parameter** field instead. Turn **Show When Run** and **Open When Run** off so it can run in the background, and turn **Allow Long Running** on for anything that starts or locks the car, because Kia can take up to 40 seconds to answer.
+**Sending text to the script:** tap the arrow on the Run Script action, set **Input Type** to **Text** and type the word. Older Scriptable versions have a **Parameter** field instead. Turn **Show When Run** and **Open When Run** off so it can run in the background, and turn **Allow Long Running** on for anything that starts or locks the car, because Kia can take up to 40 seconds to answer. Leave it off for `nextaddress`, or a "Running script" banner appears on every run.
 
 The app starts climate when an event with an address begins within your lead time (default 30 min). In Schedules, tap an event for driving directions (More, **Maps app** switches between Apple Maps, Google Maps and Waze), or tap Active next to it to skip it. Home shows the next event with an address, even if you skipped it, with the start and leave times once Shortcuts has sent a drive time, and tapping On or Off there switches calendar climate. Go to More, Calendars to choose which calendars are used (all are on to begin with). On its own, it uses a fixed lead time, not live drive time. Set the lead time (More, **Start before the event**) to at least your drive time plus 15 minutes.
 
 ### Optional: use the drive time from Apple Maps
 Instead of a fixed lead time, Shortcuts can look up the drive and the app starts climate when it is nearly time to leave. Make a shortcut with these actions:
-1. **Run Script**: Niro Direct, text `nextaddress`. This returns the address of your next event in the next 6 hours, which covers drives up to about 5½ hours.
+1. **Run Script**: Niro Direct, text `nextaddress`. This returns the address of your next event in the next 6 hours, which covers drives up to about 5½ hours. Turn **Allow Long Running** off for this step.
 2. **If** the Script Result **has any value**. Put steps 3 and 4 between If and Otherwise. If it shows "File Size", tap that and change the type to Text.
 3. **Get Travel Time**: driving, from Current Location to the Script Result.
-4. **Run Script**: Niro Direct, text `calendar`, a space, then the Travel Time variable (for example `calendar 25 min`).
+4. **Run Script**: Niro Direct, text `calendar`, a space, then the Travel Time variable (for example `calendar 25 min`). Turn **Allow Long Running** on for this step.
 
 Then add Time of Day automations that run this shortcut every 15 or 30 minutes around the times you usually leave, set to run immediately. Under More, Calendar climate, set **Automations run every** to match, or some trips will be missed. Start with a run 15 or 30 minutes before the earliest you would leave. The first run for an event sends a notification with the drive time and when climate can start, and Schedules shows them under the event. A Focus such as Do Not Disturb hides the notification unless you allow Scriptable in it. The app then starts climate within about 15 minutes (or 30, if you chose that) of when you need to leave. It may run climate longer than your set run time so the car stays warm or cool until you leave (30 minutes at most). The drive is measured from your phone, not the car.
 
