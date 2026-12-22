@@ -16,6 +16,7 @@ Your Kia login and settings stay. A beta that you import by hand finds newer bet
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.5-beta.3**: Adds ABRP (A Better Routeplanner) as a maps app under More. Tapping an event plans the drive with charging stops, starting from the car's last location, which is sent to ABRP with the event's address. Find my car uses Apple Maps when ABRP is chosen.
 - **1.5-beta.2**: Find my plan, under Charge, Low-rate hours, fills in the hours and prices for plans from more than 50 US power companies. Prices can be out of date, so compare them with your bill. The list comes from the public OpenEI U.S. Utility Rate Database.
 - **1.5-beta.1**: Climate presets: save the current settings under a name and start them from Climate. Charging history under Charge estimates energy per month, and the cost once you enter your electricity price. Low-rate hours, for plans with cheaper times of day, warn before charging at the regular rate and count toward the cost. Warns when a low 12V battery may stop calendar climate, and when an event may be too far for your range (needs drive times from the climate shortcut).
 - **1.4-beta.3**: Adds the calendar climate shortcut and its 15-minute timer from inside the app (More, Calendar climate), so you no longer build them by hand. The timer's times arrive switched off: turn on the ones around when you leave. Sections close again when you go to another screen. What's new, under More, shows the changes in the version you have.

@@ -6,13 +6,14 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.5-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.5-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Climate presets: save the current temperatures, run time and accessories under a name, then start them from Climate.",
   "Charging history, under Charge: estimates the energy added each month, and the cost once you enter your electricity price. It starts recording now.",
   "Low-rate hours, under Charge: enter your plan's cheaper hours and price. The app warns before you charge at the regular rate, and says whether a full charge fits.",
   "Find my plan, under Charge, Low-rate hours: fills in the hours and prices for plans from more than 50 US power companies. Compare them with your bill.",
+  "ABRP (A Better Routeplanner) as a maps app, under More: tap an event to plan the drive with charging stops, starting from where the car is.",
   "Low 12V battery warning: calendar climate tells you ahead of time, and when a start fails, that a weak 12V battery may be the reason.",
   "Trip range check: warns when an event may be too far for the range you have. Needs drive times from the climate shortcut.",
 ];
@@ -2156,16 +2157,24 @@ async function tableApp() {
     lined = !endFold();
   };
   // Directions to an event and Find my car. iOS has no default maps app in the US, so the app keeps its own choice.
-  const MAP_APPS = [["apple", "Apple Maps"], ["google", "Google Maps"], ["waze", "Waze"]];
+  const MAP_APPS = [["apple", "Apple Maps"], ["google", "Google Maps"], ["waze", "Waze"], ["abrp", "ABRP"]];
   const mapApp = () => MAP_APPS.find((m) => m[0] === getSet().maps) || MAP_APPS[0];
+  // ABRP (A Better Routeplanner) plans charging stops for a trip, so it is only used for directions.
+  const spotApp = () => (mapApp()[0] === "abrp" ? MAP_APPS[0] : mapApp());
+  const hasSpot = () => d.lat !== null && d.lon !== null && isFinite(Number(d.lat)) && isFinite(Number(d.lon)) && !(Number(d.lat) === 0 && Number(d.lon) === 0);
   const directionsUrl = (address) => {
     const to = encodeURIComponent(oneLine(address)), app = mapApp()[0];
     if (app === "google") return "https://www.google.com/maps/dir/?api=1&destination=" + to + "&travelmode=driving";
     if (app === "waze") return "https://waze.com/ul?q=" + to + "&navigate=yes";
+    if (app === "abrp") {
+      const stops = [{ address: oneLine(address) }];
+      if (hasSpot()) stops.unshift({ address: "My car", lat: Number(d.lat), lon: Number(d.lon) });
+      return "https://abetterrouteplanner.com/?destinations=" + encodeURIComponent(JSON.stringify(stops));
+    }
     return "http://maps.apple.com/?daddr=" + to + "&dirflg=d";
   };
   const spotUrl = (lat, lon, name) => {
-    const at = lat + "," + lon, app = mapApp()[0];
+    const at = lat + "," + lon, app = spotApp()[0];
     if (app === "google") return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(at);
     if (app === "waze") return "https://waze.com/ul?ll=" + encodeURIComponent(at);
     return "http://maps.apple.com/?ll=" + at + "&q=" + encodeURIComponent(name);
@@ -2173,12 +2182,12 @@ async function tableApp() {
   // Opens the chosen maps app at the car's last reported spot (from Kia's own data).
   const findCar = async () => {
     const lat = Number(d.lat), lon = Number(d.lon);
-    if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) { await note("No location", "Kia has no position for the car right now. Try Refresh from the car under More."); return; }
+    if (!hasSpot()) { await note("No location", "Kia has no position for the car right now. Try Refresh from the car under More."); return; }
     Safari.open(spotUrl(lat, lon, CAR_NAME));
   };
   const lockExtras = () => {
     section("Location");
-    btn("Find my car", "Opens " + mapApp()[1] + (d.locAt ? ". Location last updated " + ago(d.locAt) : " at the car's last reported location"), col(P.cyan), findCar);
+    btn("Find my car", "Opens " + spotApp()[1] + (d.locAt ? ". Location last updated " + ago(d.locAt) : " at the car's last reported location"), col(P.cyan), findCar);
     section("Doors, hood and trunk");
     const op = d.open || [], doors = op.filter((x) => x !== "Hood" && x !== "Trunk");
     const part = (label, isOpen, text) => kv(label, isOpen ? text : "Closed", isOpen ? col(P.amber) : null);
@@ -2408,7 +2417,7 @@ async function tableApp() {
       const i = await choose("Temperature", "", ["Fahrenheit (°F)", "Celsius (°C)"]);
       if (i >= 0) { const s = getSet(); s.units = i === 1 ? "C" : "F"; putSet(s); setStatus("✓ Temperature: " + tempUnit()); }
     });
-    setting("Maps app: " + mapApp()[1], "Used for event directions and Find my car", null, async () => {
+    setting("Maps app: " + mapApp()[1], mapApp()[0] === "abrp" ? "Plans charging stops for event directions. Find my car uses Apple Maps." : "Used for event directions and Find my car", null, async () => {
       const i = await choose("Maps app", "Pick one that is installed on this iPhone.", MAP_APPS.map((m) => m[1]));
       if (i >= 0) { const s = getSet(); s.maps = MAP_APPS[i][0]; putSet(s); setStatus("✓ Maps app: " + mapApp()[1]); }
     });
