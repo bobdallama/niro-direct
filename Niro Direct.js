@@ -478,7 +478,7 @@ function mediumWidget(d) {
   acts.layoutHorizontally();
   pill(acts, "bolt.fill", d.charging === "on" ? "Stop" : "Charge", P.cyan, "charge");
   acts.addSpacer();
-  pill(acts, "thermometer.sun.fill", d.climate === "off" ? "Preheat" : "Stop A/C", P.amber, "climate");
+  pill(acts, "thermometer.sun.fill", d.climate === "off" ? "Climate" : "Stop", P.amber, "climate");
   acts.addSpacer();
   pill(acts, d.lock === "locked" ? "lock.open.fill" : "lock.fill", d.lock === "locked" ? "Unlock" : "Lock", P.green, "lock");
   return w;
@@ -557,7 +557,7 @@ function mediumCarWidget(d) {
   acts.layoutHorizontally();
   pill(acts, "bolt.fill", d.charging === "on" ? "Stop" : "Charge", P.cyan, "charge");
   acts.addSpacer();
-  pill(acts, "thermometer.sun.fill", d.climate === "off" ? "Preheat" : "Stop A/C", P.amber, "climate");
+  pill(acts, "thermometer.sun.fill", d.climate === "off" ? "Climate" : "Stop", P.amber, "climate");
   acts.addSpacer();
   pill(acts, d.lock === "locked" ? "lock.open.fill" : "lock.fill", d.lock === "locked" ? "Unlock" : "Lock", P.green, "lock");
   return w;
@@ -624,7 +624,7 @@ function largeWidget(d) {
   acts.layoutHorizontally();
   pill(acts, "bolt.fill", d.charging === "on" ? "Stop" : "Charge", P.cyan, "charge", 92);
   acts.addSpacer();
-  pill(acts, "thermometer.sun.fill", d.climate === "off" ? "Preheat" : "Stop A/C", P.amber, "climate", 92);
+  pill(acts, "thermometer.sun.fill", d.climate === "off" ? "Climate" : "Stop", P.amber, "climate", 92);
   acts.addSpacer();
   pill(acts, d.lock === "locked" ? "lock.open.fill" : "lock.fill", d.lock === "locked" ? "Unlock" : "Lock", P.green, "lock", 92);
   w.addSpacer(6);
@@ -1055,8 +1055,7 @@ function statusIcon(parent, name, color, action, h, pw, filled) {
 function iconRow(w, d, h, W) {
   const chg = d.charging === "on", plug = d.plug === "on";
   const climOn = !!d.climate && ["off", "unknown", "unavailable"].indexOf(d.climate) === -1;
-  const heating = d.defrost === "on" || d.heatRear === "on" || d.heatMirror === "on" || d.heatWheel === "on";
-  const cool = climOn && d.ac === "on" && !heating;
+  const cool = climLook(d).kind === "cool"; // from the last start, because Kia doesn't say whether it is heating or cooling
   const locked = d.lock === "locked", anyOpen = !!(d.open && d.open.length);
   const bad = !locked || anyOpen || d.tires === "on";
   const gap = h <= 28 ? 4 : 8, pw = Math.floor((W - 3 * gap) / 4);
@@ -1071,7 +1070,7 @@ function iconRow(w, d, h, W) {
   // Outlined normally; filled when active (charging, climate running). The lock is always filled, green when locked and red otherwise, like the app.
   statusIcon(r, "bolt.fill", chg || plug ? P.cyan : P.dim, "charge", h, pw, chg);
   r.addSpacer(gap);
-  statusIcon(r, cool ? "snowflake" : "flame.fill", climOn ? (cool ? P.cyan : P.amber) : P.dim, "pre", h, pw, climOn);
+  statusIcon(r, cool ? "snowflake" : "flame.fill", climOn ? climLook(d).color : P.dim, "pre", h, pw, climOn);
   r.addSpacer(gap);
   statusIcon(r, locked ? "lock.fill" : "lock.open.fill", bad ? P.red : P.green, "lock", h, pw, true);
   r.addSpacer(gap);
@@ -1516,7 +1515,7 @@ async function calendarEvents(from, to, s) {
   return (await CalendarEvent.between(from, to)).filter((ev) => !(ev.calendar && off.indexOf(ev.calendar.identifier) >= 0));
 }
 
-// ---------- Drive time for calendar preheat ----------
+// ---------- Drive time for calendar climate ----------
 // Shortcuts gets the drive time from Apple Maps and passes it in, as in "calendar 25 min".
 const DRIVE_LOOKAHEAD_MIN = 360; // how far ahead to look for the next event
 // Preheat when it is this close to leaving. Matches how far apart the automations are (15 or 30), so one run always lands in it.
@@ -1622,7 +1621,7 @@ async function tableApp() {
     CAR_NAME = kcGet(KEY_NAME);
   }
   let d = await loadDirect();
-  let tab = START_TAB || "home", status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, cals = null, calsErr = "";
+  let tab = START_TAB || "home", status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, busy = false, cals = null, calsErr = "";
   const table = new UITable();
   table.showSeparators = false;
   const sleep = (ms) => new Promise((r) => Timer.schedule(ms, false, r));
@@ -1632,7 +1631,16 @@ async function tableApp() {
   const setStatus = (m) => { status = m; build(); };
   toastRef = (m) => setStatus(m);
 
-  const refresh = async () => { setStatus("Checking the car…"); d = await loadDirect(); status = ""; events = null; eventsErr = ""; build(); };
+  // Reads the data Kia already has. Never wakes the car.
+  const refresh = async () => {
+    const same = pendLim && pendLim.ac === num(d.limit) && pendLim.dc === num(d.limitDc);
+    busy = true; setStatus("Getting Kia's latest data…");
+    d = await loadDirect();
+    busy = false; status = ""; events = null; eventsErr = "";
+    if (same) pendLim = null; // keep limits picked but not saved yet
+    build();
+    if (tab === "sched") loadEvents();
+  };
   const confirm = async (title, msg, label, destructive) => {
     const a = new Alert();
     a.title = title; a.message = msg;
@@ -1748,6 +1756,17 @@ async function tableApp() {
     });
     add(row);
   };
+  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" ? "more" : "home"; build(); };
+  // Scriptable tables can't keep a row in place while scrolling, so each screen also ends with a Back button.
+  const bottomBack = () => {
+    const r = new UITableRow(); r.height = 52;
+    const bk = r.addButton("‹ Back"); bk.titleFont = Font.semiboldSystemFont(17); bk.titleColor = col(P.cyan); bk.leftAligned();
+    bk.onTap = goBack; add(r);
+  };
+  const refreshRow = () => {
+    const gap = new UITableRow(); gap.height = 20; add(gap); line();
+    btn(busy ? "Refreshing…" : "Refresh", d.offline ? "Could not reach Kia. Showing saved data." : "Gets Kia's saved data. Does not wake the car. Updated " + ago(d.updated, d.fetchedAt) + ".", col(P.cyan), () => { if (!busy) return refresh(); });
+  };
   const heroRows = () => {
     const nm = new UITableRow(); nm.height = 46;
     const inImg = !d.empty, isHome = tab === "home";
@@ -1756,14 +1775,14 @@ async function tableApp() {
       if (!isHome) {
         const bk0 = new UITableRow(); bk0.height = 34;
         const bk = bk0.addButton("‹ Back"); bk.titleFont = Font.semiboldSystemFont(17); bk.titleColor = col(P.cyan); bk.leftAligned && bk.leftAligned();
-        bk.onTap = () => { tab = tab === "carcolor" || tab === "calpick" ? "more" : "home"; build(); };
+        bk.onTap = goBack;
         add(bk0);
       }
     } else {
     if (tab === "home") nm.addText("").widthWeight = 22;
     else {
       const bk = nm.addButton("‹ Back"); bk.titleFont = Font.semiboldSystemFont(17); bk.titleColor = col(P.cyan); bk.widthWeight = 22;
-      bk.onTap = () => { tab = tab === "carcolor" || tab === "calpick" ? "more" : "home"; build(); };
+      bk.onTap = goBack;
     }
     const c = nm.addText(CAR_NAME, (d.empty ? (d.error || "No data") : (d.where === "home" ? "At home" : d.where === "not_home" ? "Away" : "Kia") + " · updated " + ago(d.updated, d.fetchedAt)) + (d.offline ? " · offline" : ""));
     c.titleFont = Font.boldSystemFont(24); c.titleColor = col(P.text);
@@ -1789,12 +1808,6 @@ async function tableApp() {
     const c = r.addText(status); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = /^✓/.test(status) ? col(P.green) : col(P.amber); c.centerAligned();
     add(r);
   };
-  const head = (t, s) => {
-    const r = new UITableRow(); r.height = s ? 46 : 36;
-    const c = r.addText(t.toUpperCase(), s || ""); c.titleFont = Font.boldSystemFont(11); c.titleColor = col(P.dim);
-    c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim);
-    add(r);
-  };
   const kv = (label, value, color, onTap) => {
     const r = new UITableRow(); r.height = 42;
     const a = r.addText(label); a.titleFont = Font.systemFont(15); a.titleColor = col(P.dim); a.widthWeight = 45;
@@ -1802,16 +1815,25 @@ async function tableApp() {
     if (onTap) r.onSelect = onTap;
     add(r);
   };
-  const btn = (title, sub, color, onTap) => {
+  // Bold section title with a thin line under it. s is an optional note.
+  const section = (t, s) => {
+    const r = new UITableRow(); r.height = s ? 74 : 58;
+    const c = r.addText(t, s || ""); c.titleFont = Font.boldSystemFont(21); c.titleColor = col(P.text);
+    c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim);
+    add(r); line();
+  };
+  const line = () => { const r = new UITableRow(); r.height = 1; add(r); r.backgroundColor = col(IS_LIGHT ? "#c6c6c8" : "#48484a"); };
+  const setting = (title, sub, color, onTap) => btn(title, sub, color, onTap, true);
+  const btn = (title, sub, color, onTap, plain) => {
     const r = new UITableRow(); r.height = sub ? 58 : 48;
-    const c = r.addText(title, sub || ""); c.titleFont = Font.semiboldSystemFont(16); c.titleColor = color || col(P.text);
+    const c = r.addText(title, sub || ""); c.titleFont = plain ? Font.systemFont(16) : Font.semiboldSystemFont(16); c.titleColor = color || col(P.text);
     c.subtitleFont = Font.systemFont(12); c.subtitleColor = col(P.dim);
     r.onSelect = onTap; add(r);
   };
 
-  const stepper = (label, value, unit, step, lo, hi, apply, sub) => {
+  const stepper = (label, value, unit, step, lo, hi, apply, sub, plain) => {
     const r = new UITableRow(); r.height = sub ? 58 : 50;
-    const t = r.addText(label, sub || ""); t.titleFont = Font.systemFont(15); t.titleColor = col(P.dim); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 50;
+    const t = r.addText(label, sub || ""); t.titleFont = Font.systemFont(plain ? 16 : 15); t.titleColor = col(plain ? P.text : P.dim); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 50;
     const m = r.addButton("−"); m.titleColor = col(P.cyan); m.centerAligned(); m.widthWeight = 14;
     const v = r.addText(String(value) + unit); v.titleFont = Font.semiboldSystemFont(16); v.titleColor = col(P.text); v.centerAligned(); v.widthWeight = 22;
     const pl = r.addButton("+"); pl.titleColor = col(P.cyan); pl.centerAligned(); pl.widthWeight = 14;
@@ -1845,23 +1867,24 @@ async function tableApp() {
     nav(locked ? "lock" : "unlock", locked ? P.green : P.red, !locked, "Lock", locked ? "Locked" : "Unlocked", "lock", locked ? "Unlock" : "Lock", () => doCmd(locked ? "unlock" : "lock"));
     const calOn = !!d.auto && d.auto.calOn === "on";
     if (calOn && events === null && !eventsErr && !eventsBusy) loadEvents();
-    act("cal", P.yellow, false, "Schedules", calOn ? nextEventText() : "Calendar preheat off", goSched, calOn ? "On" : "Off", () => flip("calOn", "Calendar preheat"), null, 14);
-    head("Car status");
+    act("cal", P.yellow, false, "Schedules", calOn ? nextEventText() : "Calendar climate off", goSched, calOn ? "On" : "Off", () => flip("calOn", "Calendar climate"), null, 14);
+    section("Car status");
     kv("Tires", tiresText(d), d.tires === "on" ? col(P.red) : null);
     kv("Cable", d.charging === "on" ? "Charging" : d.plug === "on" ? "Plugged in" : "Unplugged", d.charging === "on" ? col(P.cyan) : null);
     const v = num(d.v12);
     kv("12V battery", v !== null ? Math.round(v) + "%" : "?", v === null ? null : v < V12_RED ? col(P.red) : v < V12_AMBER ? col(P.amber) : null);
+    kv("Fault codes", String(d.dtc));
+    section("Mileage and service");
     kv("Odometer", num(d.odo) !== null ? Math.round(num(d.odo)).toLocaleString() + " mi" : "?");
     kv("Next service", num(d.service) !== null ? Math.round(num(d.service)).toLocaleString() + " mi" : "?");
-    kv("Fault codes", String(d.dtc));
-    head("");
-    btn("More", "Theme, connection, refresh", null, () => { tab = "more"; build(); });
+    const gap = new UITableRow(); gap.height = 20; add(gap); line();
+    btn("More", "Settings, calendars, Kia account", null, () => { tab = "more"; build(); });
   };
   const chargeTab = () => {
     homeBtn();
     const on = d.charging === "on";
     act("bolt", P.cyan, on, on ? COMMANDS.chargeStop.label : COMMANDS.chargeStart.label, chargeText(d), () => doCmd(on ? "chargeStop" : "chargeStart"));
-    head("Charge limit");
+    section("Charge limits");
     const LSTEPS = [50, 60, 70, 80, 90, 100];
     const curAC = num(d.limit), curDC = num(d.limitDc);
     if (pendLim === null) pendLim = { ac: curAC !== null ? curAC : 80, dc: curDC !== null ? curDC : 100 };
@@ -1927,9 +1950,7 @@ async function tableApp() {
       });
       btn("Start auto", "Picks heat or cool from the weather", null, () => { climModeSet("auto"); return doKia("auto", { mode: "auto" }, "Start auto climate", "This runs climate from the high-voltage battery.", true); });
     }
-    if (a) btn("Accessories", accSummary(), null, accessoriesPopup);
     if (!a) return;
-    head("Auto settings");
     const num2 = async (k, label, lo, hi, unit) => {
       const r = await askText(label, lo + " to " + hi + (unit || ""), [{ ph: label, val: a[k] }]);
       if (r) { await autoSet(k, r[0]); await refresh(); }
@@ -1945,11 +1966,14 @@ async function tableApp() {
       const lim = unitRange(lo, hi), b = base || 0;
       stepper(label, toUnit(b + a[k]), tempUnit(), 1, lim[0], lim[1], (v) => save(k, label, fromUnit(v) - b, v + tempUnit()));
     };
+    stepper("Run time", a.run, " min", 1, 1, 30, (v) => save("run", "Run time", v, v + " min"));
+    section("Auto settings");
     at("heatTemp", "Heat temperature", 62, 82);
     at("coolTemp", "Cool temperature", 62, 82);
     at("edge", "Heat below about (outside)", 49, 69, 59);
-    stepper("Run time", a.run, " min", 1, 1, 30, (v) => save("run", "Run time", v, v + " min"));
-    btn("Skip when mild: " + (a.mild ? "On" : "Off"), "Automations and calendar preheat don't start the car when it's mild outside. Start auto here always runs.", a.mild ? col(P.green) : null, () => flip("mild", "Skip when mild"));
+    btn("Accessories", accSummary(), null, accessoriesPopup);
+    section("Mild weather");
+    btn("Skip when mild: " + (a.mild ? "On" : "Off"), "Automations and calendar climate don't start the car when it's mild outside. Start auto here always runs.", a.mild ? col(P.green) : null, () => flip("mild", "Skip when mild"));
     if (a.mild) {
       at("mildLo", "Skip from (outside)", 30, Math.min(85, a.mildHi));
       at("mildHi", "Skip up to (outside)", Math.max(30, a.mildLo), 95);
@@ -1962,9 +1986,14 @@ async function tableApp() {
     Safari.open("http://maps.apple.com/?ll=" + lat + "," + lon + "&q=" + encodeURIComponent(CAR_NAME));
   };
   const lockExtras = () => {
+    section("Location");
     btn("Find my car", d.locAt ? "Opens Maps. Location last updated " + ago(d.locAt) : "Opens Maps at the car's last reported location", col(P.cyan), findCar);
-    head("Doors, hood and trunk");
-    kv("Status", doorsText(d), d.open && d.open.length ? col(P.amber) : null);
+    section("Doors, hood and trunk");
+    const op = d.open || [], doors = op.filter((x) => x !== "Hood" && x !== "Trunk");
+    const part = (label, isOpen, text) => kv(label, isOpen ? text : "Closed", isOpen ? col(P.amber) : null);
+    part("Doors", doors.length > 0, doors.length > 2 ? doors.length + " open" : doors.join(", ") + " open");
+    part("Hood", op.indexOf("Hood") >= 0, "Open");
+    part("Trunk", op.indexOf("Trunk") >= 0, "Open");
   };
   const lockTab = () => {
     const locked = d.lock === "locked";
@@ -1982,20 +2011,23 @@ async function tableApp() {
     const t = e.when, h = t.getHours(), ap = h >= 12 ? "PM" : "AM", h12 = h % 12 === 0 ? 12 : h % 12;
     return DAYN[t.getDay()] + " " + (t.getMonth() + 1) + "/" + t.getDate() + (e.allDay ? " · all day" : " · " + h12 + ":" + z2(t.getMinutes()) + " " + ap);
   };
-  // The Schedules line on Home: the next event that calendar preheat would use. Once Shortcuts has sent a drive time,
+  // Swaps plain letters for Unicode's bold ones, for text whose font can't be set.
+  const bold = (t) => t.replace(/[A-Za-z]/g, (c) => String.fromCodePoint(c.charCodeAt(0) + (c < "a" ? 0x1D5D4 - 65 : 0x1D5EE - 97)));
+  // The Schedules line on Home: the next event with an address, marked if it is skipped. Once Shortcuts has sent a drive time,
   // it shows when the car can start and when to leave, from the latest one.
   const nextEventText = () => {
     if (eventsErr) return "Could not load events";
     if (events === null) return "Loading events…";
     const sk = skipList(), now = new Date();
-    const e = events.find((x) => x.real && x.when > now && sk.indexOf(x.key) < 0);
-    if (!e) return "No events to preheat for";
+    const e = events.find((x) => x.real && x.when > now);
+    if (!e) return "No upcoming events with an address";
     const day = e.when.toDateString() === now.toDateString() ? "" : DAYN[e.when.getDay()] + " ";
     const short = (n) => (e.title.length > n ? e.title.slice(0, n - 1).trim() + "…" : e.title);
+    if (sk.indexOf(e.key) >= 0) return short(20) + " · " + day + clock(e.when) + "\n" + bold("Skipped");
     const drive = savedDrives()[e.key];
     if (drive === undefined) return short(20) + " · " + day + clock(e.when);
     const w = preheatWindow(e.when, drive, getSet()), from = clock(w.from), leave = clock(w.leave);
-    return short(30) + "\nPreheat " + (from.slice(-2) === leave.slice(-2) ? from.slice(0, -3) : from) + ", leave " + leave;
+    return short(30) + "\nStart " + (from.slice(-2) === leave.slice(-2) ? from.slice(0, -3) : from) + ", leave " + leave;
   };
   const loadEvents = async () => {
     eventsBusy = true;
@@ -2028,7 +2060,7 @@ async function tableApp() {
     const val = next.join(",");
     d.auto = Object.assign({}, d.auto); d.auto.skipped = val;
     await autoSet("skipped", val);
-    setStatus("✓ " + (isSkipped ? "Preheat on for " : "Preheat skipped for ") + e.title);
+    setStatus("✓ " + (isSkipped ? "Climate on for " : "Climate skipped for ") + e.title);
   };
   const schedTab = () => {
     homeBtn();
@@ -2037,10 +2069,9 @@ async function tableApp() {
       const t = r.addText(label, sub || ""); t.titleFont = Font.semiboldSystemFont(16); t.titleColor = col(P.text); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 70;
       const v = r.addText(on ? "On" : "Off"); v.titleFont = Font.semiboldSystemFont(16); v.titleColor = on ? col(P.green) : col(P.dim); v.rightAligned(); v.widthWeight = 30;
       r.onSelect = () => flip(k, label); add(r); };
-    head("Calendar preheat", "Needs a Shortcuts automation to run it. See the README.");
-    sw("calOn", "Calendar preheat", "Starts auto climate before events that have an address");
-    btn("Open Shortcuts", "Set up or run your preheat shortcut and automations", col(P.cyan), () => Safari.open("shortcuts://"));
-    head("Next 3 days", "Tap an event for directions in Apple Maps. Tap Preheat or Skipped to switch it.");
+    section("Calendar climate", "Needs a Shortcuts automation to run it. See the README.");
+    sw("calOn", "Calendar climate", "Starts auto climate before events that have an address");
+    section("Next 3 days", "Tap an event for directions in Apple Maps. Tap Active or Skipped to switch it.");
     if (eventsErr) { const r = new UITableRow(); r.height = 70; const c = r.addText("Could not load events", eventsErr); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = col(P.amber); c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim); add(r); }
     else if (events === null) { const r = new UITableRow(); r.height = 44; const c = r.addText("Loading events…"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
     else if (!events.length) { const r = new UITableRow(); r.height = 44; const c = r.addText("No events in the next 3 days"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
@@ -2052,9 +2083,10 @@ async function tableApp() {
         const w = drive === undefined ? null : preheatWindow(e.when, drive, getSet());
         const r = new UITableRow(); r.height = w ? 78 : 62;
         const sub = timeText(e) + (e.real ? " · " + e.loc.split(",")[0].slice(0, 34) : (e.allDay ? "" : " · no address")) +
-          (w ? "\n" + drive + " min drive · preheat " + clock(w.from) + " to " + clock(w.leave) : "");
-        const t = r.addText(e.title, sub); t.titleFont = Font.semiboldSystemFont(15); t.titleColor = e.real && !skipped ? col(P.text) : col(P.dim); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 72;
-        const v = e.real ? r.addButton(skipped ? "Skipped" : "Preheat") : r.addText("No preheat"); v.titleFont = Font.semiboldSystemFont(13); v.titleColor = !e.real ? col(P.dim) : skipped ? col(P.amber) : col(P.green); v.rightAligned(); v.widthWeight = 28;
+          (w ? "\n" + drive + " min drive · start climate " + clock(w.from) + " to " + clock(w.leave) : "");
+        const t = r.addText(e.title, sub); t.titleFont = Font.semiboldSystemFont(15); t.titleColor = e.real && !skipped ? col(P.text) : col(P.dim); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 66;
+        // Scriptable ignores the color and font set on a button, so a dot shows the status and bold() makes the word bold.
+        const v = e.real ? r.addButton(skipped ? "🟠 " + bold("Skipped") : "🟢 " + bold("Active")) : r.addText("Inactive"); v.titleFont = Font.semiboldSystemFont(13); v.titleColor = !e.real ? col(P.dim) : skipped ? col(P.amber) : col(P.green); v.rightAligned(); v.widthWeight = 34;
         if (e.real) {
           v.onTap = () => toggleEvent(e);
           r.onSelect = () => Safari.open("http://maps.apple.com/?daddr=" + encodeURIComponent(oneLine(e.loc)) + "&dirflg=d");
@@ -2063,16 +2095,17 @@ async function tableApp() {
       });
       const r = new UITableRow(); r.height = 40; const c = r.addButton("Reload events"); c.titleColor = col(P.cyan); c.centerAligned(); c.onTap = () => { events = null; build(); loadEvents(); }; add(r);
     }
-    head("Fixed departure times", "Use a Shortcuts time-of-day automation. See the README.");
+    section("Fixed departure times");
+    btn("Use a Shortcuts automation", "Set a time of day and run climate. See the README.", null, () => {}, true);
   };
   const calPickTab = () => {
     homeBtn();
     btn("← Back to settings", "", null, () => { tab = "more"; build(); });
-    head("Calendars", "Events in calendars that are off are hidden in Schedules and never start climate. New calendars start on.");
-    const line = (text, sub, c) => { const r = new UITableRow(); r.height = sub ? 70 : 44; const x = r.addText(text, sub || ""); x.titleFont = Font.systemFont(14); x.titleColor = col(c); x.subtitleFont = Font.systemFont(11); x.subtitleColor = col(P.dim); add(r); };
-    if (calsErr) { line("Could not load calendars", calsErr, P.amber); return; }
-    if (cals === null) { line("Loading calendars…", "", P.dim); return; }
-    if (!cals.length) { line("No calendars found", "", P.dim); return; }
+    section("Calendars", "Events in calendars that are off are hidden in Schedules and never start climate. New calendars start on.");
+    const info = (text, sub, c) => { const r = new UITableRow(); r.height = sub ? 70 : 44; const x = r.addText(text, sub || ""); x.titleFont = Font.systemFont(14); x.titleColor = col(c); x.subtitleFont = Font.systemFont(11); x.subtitleColor = col(P.dim); add(r); };
+    if (calsErr) { info("Could not load calendars", calsErr, P.amber); return; }
+    if (cals === null) { info("Loading calendars…", "", P.dim); return; }
+    if (!cals.length) { info("No calendars found", "", P.dim); return; }
     const off = getSet().calOff || [];
     cals.forEach((c) => {
       const on = off.indexOf(c.id) < 0;
@@ -2090,7 +2123,7 @@ async function tableApp() {
   const carColorTab = () => {
     homeBtn();
     btn("← Back to settings", "", null, () => { tab = "more"; build(); });
-    head("Car color", "Shown in this app and on the widgets. Widgets update the next time iOS redraws them.");
+    section("Car color", "Shown in this app and on the widgets. Widgets update the next time iOS redraws them.");
     const cur = carColorId();
     CAR_COLORS.forEach((c) => {
       const r = new UITableRow(); r.height = 70;
@@ -2103,46 +2136,51 @@ async function tableApp() {
   };
   const moreTab = () => {
     if (!d.empty) homeBtn();
-    head("Appearance");
-    btn("Car color: " + carColorName(), "Used in this app and the widgets", null, () => { tab = "carcolor"; build(); });
-    btn("Widget theme: " + themePref(), "This screen follows your iPhone. Widgets use this setting.", null, async () => {
-      const i = await choose("Theme", "", ["Auto", "Light", "Dark"]);
-      if (i >= 0) { Keychain.set(KEY_THEME, ["auto", "light", "dark"][i]); setStatus("Widget theme saved. Widgets update the next time iOS redraws them."); }
-    });
-    btn("Temperature: " + tempUnit(), "Used in this app, the widgets and notifications", null, async () => {
-      const i = await choose("Temperature", "", ["Fahrenheit (°F)", "Celsius (°C)"]);
-      if (i >= 0) { const s = getSet(); s.units = i === 1 ? "C" : "F"; putSet(s); setStatus("✓ Temperature: " + tempUnit()); }
-    });
-    head("Kia Connect");
-    btn("Refresh", "Reads Kia's saved data. Does not wake the car.", null, refresh);
-    btn("Refresh from the car", "Asks the car for fresh data. Wakes it and uses a little 12V battery.", col(P.amber), async () => {
-      if (!(await confirm("Refresh from the car?", "This wakes the car and uses a little 12V battery. Do not use it often." + WAKE, "Refresh", false))) return;
-      await runKia("Asking the car for fresh data", "Refresh", (cb) => kiaAction("rems/rvs", "POST", { requestType: 0 }, cb), null);
-    });
-    btn("Sign in to Kia", "Email, password and one-time code", null, async () => {
-      if (!(await kiaSetupCreds())) return;
-      try { await kiaLogin(true); await kiaVehicle(); await refresh(); } catch (e) { await fail(e); }
-    });
-    btn("Check connection", "Shows what is saved, never the password", null, async () => {
-      const L = ["Email: " + (kget(KK.user) ? "saved" : "none"), "Password: " + (kget(KK.pass) ? "saved" : "none"), "Session: " + (kget(KK.sid) ? "yes" : "no"), "Refresh token: " + (kget(KK.rm) ? "yes" : "no"), "Vehicle: " + (kget(KK.vname) || "not found")];
-      try { await kiaCall("ownr/gvl", "GET"); L.push("Kia check: OK"); } catch (e) { L.push("Kia check: " + String(e.message || e)); }
-      await note("Connection check", L.join("\n"));
-    });
-    head("Calendar preheat");
-    const offN = (getSet().calOff || []).length;
-    btn("Calendars: " + (offN ? offN + " off" : "all on"), "Choose which calendars can start climate", null, () => { tab = "calpick"; cals = null; calsErr = ""; build(); loadCals(); });
-    const a = autoView(d.auto);
-    if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); });
-    const ev30 = getSet().every === 30;
-    btn("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time preheat. Match how far apart yours are. Tap to change.", null, () => {
-      const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
-    });
-    head("This car");
-    btn("Car name: " + CAR_NAME, "Shown at the top of the app and on the widgets", null, async () => {
+    const account = () => {
+      section("Kia account");
+      setting("Sign in to Kia", "Email, password and one-time code", null, async () => {
+        if (!(await kiaSetupCreds())) return;
+        try { await kiaLogin(true); await kiaVehicle(); await refresh(); } catch (e) { await fail(e); }
+      });
+      setting("Check connection", "Shows what is saved, never the password", null, async () => {
+        const L = ["Email: " + (kget(KK.user) ? "saved" : "none"), "Password: " + (kget(KK.pass) ? "saved" : "none"), "Session: " + (kget(KK.sid) ? "yes" : "no"), "Refresh token: " + (kget(KK.rm) ? "yes" : "no"), "Vehicle: " + (kget(KK.vname) || "not found")];
+        try { await kiaCall("ownr/gvl", "GET"); L.push("Kia check: OK"); } catch (e) { L.push("Kia check: " + String(e.message || e)); }
+        await note("Connection check", L.join("\n"));
+      });
+      setting("Sign out of Kia", "Removes the saved email, password and tokens from this iPhone", col(P.red), async () => {
+        if (!(await confirm("Sign out?", "This deletes your Kia login and the saved car data from this iPhone.", "Sign out", true))) return;
+        [KK.user, KK.pass, KK.rm, KK.sid, KK.vin, KK.vname, KK.dev, KK.cuuid].forEach(kdel);
+        try { const fm = FileManager.local(); const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE); if (fm.fileExists(cp)) fm.remove(cp); } catch (e) {}
+        await note("Signed out", "Open the app again to sign in.");
+      });
+    };
+    if (d.empty) account(); // signing in comes first until it is done
+    section("Car and display");
+    setting("Car name: " + CAR_NAME, "Shown at the top of the app and on the widgets", null, async () => {
       const r = await askText("Car name", "What should the app call your car?", [{ ph: "Name", val: CAR_NAME }]);
       if (r && r[0]) { kset(KEY_NAME, r[0]); CAR_NAME = r[0]; build(); }
     });
-    btn("Home charger: " + (getSet().chargerKw >= 5 ? "Level 2" : "Level 1") + " (" + getSet().chargerKw + " kW)", "Used for the 'time to charge' estimate when the car reports no power", null, async () => {
+    setting("Car color: " + carColorName(), "Used in this app and the widgets", null, () => { tab = "carcolor"; build(); });
+    setting("Widget theme: " + themePref(), "This screen follows your iPhone. Widgets use this setting.", null, async () => {
+      const i = await choose("Theme", "", ["Auto", "Light", "Dark"]);
+      if (i >= 0) { Keychain.set(KEY_THEME, ["auto", "light", "dark"][i]); setStatus("Widget theme saved. Widgets update the next time iOS redraws them."); }
+    });
+    setting("Temperature: " + tempUnit(), "Used in this app, the widgets and notifications", null, async () => {
+      const i = await choose("Temperature", "", ["Fahrenheit (°F)", "Celsius (°C)"]);
+      if (i >= 0) { const s = getSet(); s.units = i === 1 ? "C" : "F"; putSet(s); setStatus("✓ Temperature: " + tempUnit()); }
+    });
+    section("Calendar climate");
+    const offN = (getSet().calOff || []).length;
+    setting("Calendars: " + (offN ? offN + " off" : "all on"), "Choose which calendars can start climate", null, () => { tab = "calpick"; cals = null; calsErr = ""; build(); loadCals(); });
+    const a = autoView(d.auto);
+    if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); }, "", true);
+    const ev30 = getSet().every === 30;
+    setting("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time starts. Match how far apart yours are. Tap to change.", null, () => {
+      const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
+    });
+    setting("Open Shortcuts", "Set up or run your climate shortcut and automations", col(P.cyan), () => Safari.open("shortcuts://"));
+    section("Charging");
+    setting("Home charger: " + (getSet().chargerKw >= 5 ? "Level 2" : "Level 1") + " (" + getSet().chargerKw + " kW)", "Used for the 'time to charge' estimate when the car reports no power", null, async () => {
       const i = await choose("Home charger", "Pick what you charge with at home.", ["Level 1 (about 1.2 kW)", "Level 2 (about 7.2 kW)", "Type my own kW"]);
       if (i < 0) return;
       const s = getSet();
@@ -2150,12 +2188,13 @@ async function tableApp() {
       else { const r = await askText("Charger power", "kW into the battery. A Level 1 outlet is about 1.0 to 1.4.", [{ ph: "kW", val: s.chargerKw }]); const n = r ? parseFloat(r[0]) : NaN; if (!(n > 0.3 && n < 20)) return; s.chargerKw = n; }
       putSet(s); build();
     });
-    btn("Sign out of Kia", "Removes the saved email, password and tokens from this iPhone", col(P.red), async () => {
-      if (!(await confirm("Sign out?", "This deletes your Kia login and the saved car data from this iPhone.", "Sign out", true))) return;
-      [KK.user, KK.pass, KK.rm, KK.sid, KK.vin, KK.vname, KK.dev, KK.cuuid].forEach(kdel);
-      try { const fm = FileManager.local(); const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE); if (fm.fileExists(cp)) fm.remove(cp); } catch (e) {}
-      await note("Signed out", "Open the app again to sign in.");
+    section("Update car data");
+    setting("Refresh", "Reads Kia's saved data. Does not wake the car.", null, refresh);
+    setting("Refresh from the car", "Asks the car for fresh data. Wakes it and uses a little 12V battery.", col(P.amber), async () => {
+      if (!(await confirm("Refresh from the car?", "This wakes the car and uses a little 12V battery. Do not use it often." + WAKE, "Refresh", false))) return;
+      await runKia("Asking the car for fresh data", "Refresh", (cb) => kiaAction("rems/rvs", "POST", { requestType: 0 }, cb), null);
     });
+    if (!d.empty) account();
   };
 
   function build() {
@@ -2164,6 +2203,8 @@ async function tableApp() {
     heroRows();
     if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else moreTab(); }
     else moreTab();
+    if (!d.empty && ["home", "charge", "pre", "lock", "sched"].indexOf(tab) >= 0) refreshRow(); // More has its own
+    if (!d.empty && tab !== "home") bottomBack();
     const f = new UITableRow(); f.height = 600; add(f);
     table.reload();
   }
@@ -2212,22 +2253,22 @@ async function headless(act, extra) {
     }
     if (act === "calendar") {
       const s = getSet();
-      if (!s.calOn) { await out("Calendar preheat is off in the app (Home, Schedules)."); return; }
+      if (!s.calOn) { await out("Calendar climate is off in the app (Home, Schedules)."); return; }
       const now = new Date(), lead = s.lead || 30, drive = driveMinutes(extra);
       let run = null, e;
       if (drive === null) {
         e = await nextEvent(s, lead + 15, now, false);
-        if (!e) { await out("No event to preheat for."); return; }
+        if (!e) { await out("No event to start climate for."); return; }
       } else {
         // Runs several times a day, so it notifies only for the first drive time for an event and when it preheats.
         e = await nextEvent(s, DRIVE_LOOKAHEAD_MIN, now, true);
-        if (!e) { Script.setShortcutOutput("No event to preheat for."); return; }
+        if (!e) { Script.setShortcutOutput("No event to start climate for."); return; }
         const first = savedDrives()[e.key] === undefined, plan = drivePlan(e.when, drive, s, now);
         saveDrive(e.key, drive);
         if (!plan.due) {
-          if (plan.leaveIn <= 0) { Script.setShortcutOutput("Too late to preheat for " + e.title + "."); return; }
+          if (plan.leaveIn <= 0) { Script.setShortcutOutput("Too late to start climate for " + e.title + "."); return; }
           const w = preheatWindow(e.when, drive, s);
-          const msg = e.title + " is a " + drive + " min drive. Suggested preheat: " + clock(w.from) + " to " + clock(w.leave) + ", then leave.";
+          const msg = e.title + " is a " + drive + " min drive. Start climate " + clock(w.from) + " to " + clock(w.leave) + ", then leave.";
           if (first) await out(msg); else Script.setShortcutOutput(msg);
           return;
         }
@@ -2252,6 +2293,10 @@ const shortcutAct = String(shortcutInput || (args.queryParameters && args.queryP
 const calendarWith = shortcutAct.match(/^calendar\s+(.+)$/); // "calendar 25 min"
 if (config.runsInWidget) {
   const d = (kget(KK.user) && kget(KK.pass)) ? await loadDirect() : { empty: true, error: "Open the app to sign in" };
+  // Calendar icon: yellow when Calendar climate is on, filled when it has an event to start climate for in the next 24 hours.
+  const s = getSet();
+  d.cal = { on: !!s.calOn, n: 0 };
+  if (s.calOn) { try { if (await nextEvent(s, 1440, new Date(), true)) d.cal.n = 1; } catch (e) {} }
   Script.setWidget(buildWidget(d, config.widgetFamily || "medium"));
 } else if (args.queryParameters && String(args.queryParameters.action) === "refresh") {
   if (kget(KK.user)) await loadDirect();
