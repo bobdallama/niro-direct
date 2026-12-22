@@ -6,6 +6,8 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
+const APP_VERSION = "1.1"; // shown at the bottom of More. Changes are listed in the README.
+
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
 const V12_AMBER = 65;   // below this it reads amber
@@ -1373,11 +1375,11 @@ async function kiaVehicle() {
   kset(KK.vin, v.vehicleKey); kset(KK.vname, v.nickName || v.modelName || "");
 }
 
-// Authenticated call with one automatic re-login.
+// Authenticated call with one automatic re-login. A body that holds the vehicle key must be a function, because signing in again changes the key.
 async function kiaCall(path, method, body, again) {
   if (!kget(KK.sid)) await kiaLogin(false);
   if (!kget(KK.vin)) await kiaVehicle();
-  const r = await kiaRaw(path, method, body, { sid: kget(KK.sid), vinkey: kget(KK.vin) });
+  const r = await kiaRaw(path, method, typeof body === "function" ? body() : body, { sid: kget(KK.sid), vinkey: kget(KK.vin) });
   if (kiaBadSession(r.json) && !again) { kdel(KK.sid); await kiaLogin(false); if (!kget(KK.vin)) await kiaVehicle(); return kiaCall(path, method, body, true); }
   if (!kiaOk(r.json)) throw new Error(kiaMsg(r.json));
   return r;
@@ -1457,11 +1459,14 @@ function kiaParse(j, targets) {
 }
 
 async function kiaStatus() {
-  const r = await kiaCall("cmm/gvi", "POST", {
+  const ask = () => kiaCall("cmm/gvi", "POST", () => ({
     vehicleConfigReq: { airTempRange: "0", maintenance: "1", seatHeatCoolOption: "0", vehicle: "1", vehicleFeature: "0" },
     vehicleInfoReq: { drivingActivty: "0", dtc: "1", enrollment: "1", functionalCards: "0", location: "1", vehicleStatus: "1", weather: "0" },
     vinKey: [kget(KK.vin)]
-  });
+  }));
+  let r = await ask();
+  // An empty answer usually means an old vehicle key: get a new one and ask once more.
+  if (!g(r.json, "payload.vehicleInfoList.0")) { await kiaVehicle(); r = await ask(); }
   let targets = null;
   const probe = g(r.json, "payload.vehicleInfoList.0.lastVehicleInfo.vehicleStatusRpt.vehicleStatus.evStatus.targetSOC");
   if (!Array.isArray(probe)) {
@@ -1471,6 +1476,10 @@ async function kiaStatus() {
 }
 
 
+// The last status saved on this iPhone, or an empty object.
+function savedStatus() {
+  try { const fm = FileManager.local(); return JSON.parse(fm.readString(fm.joinPath(fm.documentsDirectory(), KIA_CACHE))) || {}; } catch (e) { return {}; }
+}
 async function loadDirect() {
   const fm = FileManager.local();
   const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE);
@@ -1552,6 +1561,7 @@ function saveDrive(key, drive) {
 }
 // Events already preheated: the last few keys, separated by commas.
 const doneEvents = () => kcGet("niro_last_event").split(",").filter(Boolean);
+const unmarkDone = (key) => kset("niro_last_event", doneEvents().filter((k) => k !== key).join(","));
 const markDone = (key) => kset("niro_last_event", doneEvents().filter((k) => k !== key).concat(key).slice(-5).join(","));
 // The next event with an address that is not skipped and not already preheated.
 async function nextEvent(s, minutes, now, upcomingOnly) {
@@ -1595,7 +1605,9 @@ async function autoClimate(mode, cb, status, run, skipMild) {
   if (run) s.run = run;
   let m = mode, outside = null;
   if (m === "auto") {
-    const d0 = status || await kiaStatus();
+    // Only the car's location is needed here, for the weather, so a failed status must not stop the start.
+    let d0 = status;
+    if (!d0) { try { d0 = await kiaStatus(); } catch (e) { d0 = savedStatus(); } }
     outside = await outsideF(d0);
     const o = Math.round(outside);
     if (skipMild && s.mild && o >= s.mildLo && o <= s.mildHi) return { result: "mild", mode: m, temp: null, outside: outside };
@@ -1796,7 +1808,7 @@ async function tableApp() {
     ic.centerAligned();
     add(hr);
     const b = solidBar(d, 340, undefined, inImg ? "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "") : "");
-    const br = new UITableRow(); br.height = b.h + 6;
+    const br = new UITableRow(); br.height = b.h + 20; // with less room some iPhones shrink the whole bar
     br.addImage(b.img).centerAligned();
     add(br);
   };
@@ -1885,42 +1897,32 @@ async function tableApp() {
     const LSTEPS = [50, 60, 70, 80, 90, 100];
     const curAC = num(d.limit), curDC = num(d.limitDc);
     if (pendLim === null) pendLim = { ac: curAC !== null ? curAC : 80, dc: curDC !== null ? curDC : 100 };
-    const limSlider = (label, key, cur, sub) => {
-      const val = pendLim[key];
-      const ni = LSTEPS.reduce((b, s, i) => (Math.abs(s - val) < Math.abs(LSTEPS[b] - val) ? i : b), 0);
-      const h = new UITableRow(); h.height = 44;
-      const t = h.addText(label, sub); t.titleFont = Font.systemFont(15); t.titleColor = col(P.dim); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 70;
-      const v = h.addText(val + "%"); v.titleFont = Font.boldSystemFont(20); v.titleColor = col(val !== cur ? P.amber : P.cyan); v.rightAligned(); v.widthWeight = 30;
-      add(h);
-      // Solid bar: fill up to the chosen step, a notch between every step, white tick at what the car has now.
+    // Moves to the next 10% step, even if the car reports a value in between.
+    const limRow = (label, key, cur, sub) => {
+      const val = pendLim[key], changed = val !== cur;
+      stepper(label, val, "%", 1, LSTEPS[0], LSTEPS[LSTEPS.length - 1], (v) => {
+        pendLim[key] = v > val ? LSTEPS.find((x) => x > val) : LSTEPS.slice().reverse().find((x) => x < val);
+        build();
+      }, changed ? "Not saved yet. The car has " + (cur !== null ? cur + "%" : "no limit reported") : sub, true);
+      // Solid bar from 0 to 100%, a notch every 10%, amber until saved.
       const BW = 720, BH = 26, dcx = new DrawContext();
       dcx.size = new Size(BW, BH); dcx.opaque = false; dcx.respectScreenScale = false;
       const trk = new Path(); trk.addRoundedRect(new Rect(0, 0, BW, BH), 8, 8);
       dcx.addPath(trk); dcx.setFillColor(new Color(FGH, 0.14)); dcx.fillPath();
-      const fillW = BW * (ni + 1) / LSTEPS.length;
+      const fillW = BW * Math.max(0, Math.min(100, val)) / 100;
       const fp = new Path(); fp.addRoundedRect(new Rect(0, 0, fillW, BH), 8, 8);
       dcx.addPath(fp); dcx.setFillColor(col(val !== cur ? P.amber : P.cyan)); dcx.fillPath();
-      for (let k = 1; k < LSTEPS.length; k++) {
-        const x = Math.round(BW * k / LSTEPS.length), np = new Path();
+      for (let k = 1; k < 10; k++) {
+        const x = Math.round(BW * k / 10), np = new Path();
         np.move(new Point(x, 0)); np.addLine(new Point(x, BH));
         dcx.addPath(np); dcx.setLineWidth(4); dcx.setStrokeColor(col(TBG)); dcx.strokePath();
       }
-      const br = new UITableRow(); br.height = 14;
+      const br = new UITableRow(); br.height = 34; // with less room some iPhones shrink the bar
       const bi = br.addImage(dcx.getImage()); bi.widthWeight = 100; bi.centerAligned();
       add(br);
-      // Invisible tap zones under each step (a table row can only react to buttons); a small marker shows the chosen step.
-      const lb = new UITableRow(); lb.height = 40;
-      LSTEPS.forEach((s2, q) => {
-        const b = lb.addButton(q === ni ? "▲" : " "); b.centerAligned();
-        b.titleFont = Font.systemFont(11);
-        b.titleColor = col(val !== cur ? P.amber : P.cyan);
-        b.onTap = () => { pendLim[key] = s2; build(); };
-      });
-      add(lb);
-      const gap = new UITableRow(); gap.height = 18; add(gap);
     };
-    limSlider("Home charger (AC)", "ac", curAC, "Level 1 and 2 charging");
-    limSlider("Fast charger (DC)", "dc", curDC, "Public DC fast charging");
+    limRow("Home charger (AC)", "ac", curAC, "Level 1 and 2 charging");
+    limRow("Fast charger (DC)", "dc", curDC, "Public DC fast charging");
     if (pendLim.ac !== curAC || pendLim.dc !== curDC) {
       btn("Save limits: AC " + pendLim.ac + "% · DC " + pendLim.dc + "%", "Sends the new limits to the car", col(P.cyan), async () => {
         const ac = pendLim.ac, dc = pendLim.dc;
@@ -1976,7 +1978,7 @@ async function tableApp() {
       at("mildHi", "Skip up to (outside)", Math.max(30, a.mildLo), 95);
     }
   };
-  // Directions to an event. iOS has no default maps app in the US, so the app keeps its own choice.
+  // Directions to an event and Find my car. iOS has no default maps app in the US, so the app keeps its own choice.
   const MAP_APPS = [["apple", "Apple Maps"], ["google", "Google Maps"], ["waze", "Waze"]];
   const mapApp = () => MAP_APPS.find((m) => m[0] === getSet().maps) || MAP_APPS[0];
   const directionsUrl = (address) => {
@@ -1985,15 +1987,21 @@ async function tableApp() {
     if (app === "waze") return "https://waze.com/ul?q=" + to + "&navigate=yes";
     return "http://maps.apple.com/?daddr=" + to + "&dirflg=d";
   };
-  // Opens Maps at the car's last reported spot (from Kia's own data).
+  const spotUrl = (lat, lon, name) => {
+    const at = lat + "," + lon, app = mapApp()[0];
+    if (app === "google") return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(at);
+    if (app === "waze") return "https://waze.com/ul?ll=" + encodeURIComponent(at);
+    return "http://maps.apple.com/?ll=" + at + "&q=" + encodeURIComponent(name);
+  };
+  // Opens the chosen maps app at the car's last reported spot (from Kia's own data).
   const findCar = async () => {
     const lat = Number(d.lat), lon = Number(d.lon);
     if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) { await note("No location", "Kia has no position for the car right now. Try Refresh from the car under More."); return; }
-    Safari.open("http://maps.apple.com/?ll=" + lat + "," + lon + "&q=" + encodeURIComponent(CAR_NAME));
+    Safari.open(spotUrl(lat, lon, CAR_NAME));
   };
   const lockExtras = () => {
     section("Location");
-    btn("Find my car", d.locAt ? "Opens Maps. Location last updated " + ago(d.locAt) : "Opens Maps at the car's last reported location", col(P.cyan), findCar);
+    btn("Find my car", "Opens " + mapApp()[1] + (d.locAt ? ". Location last updated " + ago(d.locAt) : " at the car's last reported location"), col(P.cyan), findCar);
     section("Doors, hood and trunk");
     const op = d.open || [], doors = op.filter((x) => x !== "Hood" && x !== "Trunk");
     const part = (label, isOpen, text) => kv(label, isOpen ? text : "Closed", isOpen ? col(P.amber) : null);
@@ -2175,15 +2183,15 @@ async function tableApp() {
       const i = await choose("Temperature", "", ["Fahrenheit (°F)", "Celsius (°C)"]);
       if (i >= 0) { const s = getSet(); s.units = i === 1 ? "C" : "F"; putSet(s); setStatus("✓ Temperature: " + tempUnit()); }
     });
+    setting("Maps app: " + mapApp()[1], "Used for event directions and Find my car", null, async () => {
+      const i = await choose("Maps app", "Pick one that is installed on this iPhone.", MAP_APPS.map((m) => m[1]));
+      if (i >= 0) { const s = getSet(); s.maps = MAP_APPS[i][0]; putSet(s); setStatus("✓ Maps app: " + mapApp()[1]); }
+    });
     section("Calendar climate");
     const offN = (getSet().calOff || []).length;
     setting("Calendars: " + (offN ? offN + " off" : "all on"), "Choose which calendars can start climate", null, () => { tab = "calpick"; cals = null; calsErr = ""; build(); loadCals(); });
     const a = autoView(d.auto);
     if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); }, "", true);
-    setting("Directions app: " + mapApp()[1], "Opens when you tap an event in Schedules", null, async () => {
-      const i = await choose("Directions app", "Pick one that is installed on this iPhone.", MAP_APPS.map((m) => m[1]));
-      if (i >= 0) { const s = getSet(); s.maps = MAP_APPS[i][0]; putSet(s); setStatus("✓ Directions app: " + mapApp()[1]); }
-    });
     const ev30 = getSet().every === 30;
     setting("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time starts. Match how far apart yours are. Tap to change.", null, () => {
       const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
@@ -2205,6 +2213,8 @@ async function tableApp() {
       await runKia("Asking the car for fresh data", "Refresh", (cb) => kiaAction("rems/rvs", "POST", { requestType: 0 }, cb), null);
     });
     if (!d.empty) account();
+    const vr = new UITableRow(); vr.height = 40;
+    const vt = vr.addText("Niro Direct version " + APP_VERSION); vt.titleFont = Font.systemFont(13); vt.titleColor = col(P.dim); add(vr);
   };
 
   function build() {
@@ -2284,8 +2294,11 @@ async function headless(act, extra) {
         }
         run = plan.run;
       }
+      // Marked first so two runs cannot both start the car. Unmarked if the start fails, so the next run tries again.
       markDone(e.key);
-      const r = await autoClimate("auto", null, null, run, true);
+      let r;
+      try { r = await autoClimate("auto", null, null, run, true); } catch (err) { unmarkDone(e.key); throw new Error("could not start climate for " + e.title + ". " + String(err && err.message || err)); }
+      if (r.result === "failed") unmarkDone(e.key);
       if (r.result === "mild") { await out("Skipped climate for " + e.title + ". It's " + tempText(r.outside) + " outside."); return; }
       const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + tempText(r.temp);
       await out(r.result === "done" ? to + " for " + e.title + " ✓" : r.result === "failed" ? "Kia says the car did not start " + doing + " for " + e.title + "." : to + " sent for " + e.title + ". No answer from the car yet.");

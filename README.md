@@ -22,11 +22,17 @@ Scriptable does not replace a script when you import a new one. It adds a copy w
 
 Your Kia login and settings are kept in the iPhone's Keychain, not in the script, so they stay.
 
+## Versions
+Your version is at the bottom of **More**. If no version shows there, you have 1.0 or older.
+
+- **1.1**: Fixes calendar climate failing with "Kia sent no vehicle data" after Kia's sign-in expires, and tries again on the next run if a start fails. Choose Apple Maps, Google Maps or Waze for event directions and Find my car (More, **Maps app**). Charge limits have − and + buttons, and their bars run from 0 to 100%. The battery and charge limit bars should no longer shrink on some iPhones. The version number shows under More.
+- **1.0**: First numbered version.
+
 ## Widgets
 Add a Scriptable widget, choose "Niro Direct" as the script. Small, medium and large sizes work. Tapping opens the app.
 
 ## What the app does
-Charge start/stop, lock/unlock (unlock works only inside the app and asks you to confirm), climate heat/cool/auto, accessories (defrost, heated wheel, etc.), Find my car (opens Maps), car color, light/dark widget theme, and a status view with tires, 12V, doors and cable.
+Charge start/stop, lock/unlock (unlock works only inside the app and asks you to confirm), climate heat/cool/auto, accessories (defrost, heated wheel, etc.), Find my car (opens your maps app), car color, light/dark widget theme, and a status view with tires, 12V, doors and cable.
 
 "Refresh" reads Kia's saved data and does not wake the car. "Refresh from the car" wakes it and uses a little 12V battery, so use it sparingly.
 
@@ -43,7 +49,7 @@ iOS does not let apps run in the background, so nothing starts the car on its ow
 
 **Sending text to the script:** tap the arrow on the Run Script action, set **Input Type** to **Text** and type the word. Older Scriptable versions have a **Parameter** field instead. Turn **Show When Run** and **Open When Run** off so it can run in the background, and turn **Allow Long Running** on for anything that starts or locks the car, because Kia can take up to 40 seconds to answer.
 
-The app starts climate when an event with an address begins within your lead time (default 30 min). In Schedules, tap an event for driving directions (More, **Directions app** switches between Apple Maps, Google Maps and Waze), or tap Active next to it to skip it. Home shows the next event with an address, even if you skipped it, with the start and leave times once Shortcuts has sent a drive time, and tapping On or Off there switches calendar climate. Go to More, Calendars to choose which calendars are used (all are on to begin with). On its own, it uses a fixed lead time, not live drive time. Set the lead time (More, **Start before the event**) to at least your drive time plus 15 minutes.
+The app starts climate when an event with an address begins within your lead time (default 30 min). In Schedules, tap an event for driving directions (More, **Maps app** switches between Apple Maps, Google Maps and Waze), or tap Active next to it to skip it. Home shows the next event with an address, even if you skipped it, with the start and leave times once Shortcuts has sent a drive time, and tapping On or Off there switches calendar climate. Go to More, Calendars to choose which calendars are used (all are on to begin with). On its own, it uses a fixed lead time, not live drive time. Set the lead time (More, **Start before the event**) to at least your drive time plus 15 minutes.
 
 ### Optional: use the drive time from Apple Maps
 Instead of a fixed lead time, Shortcuts can look up the drive and the app starts climate when it is nearly time to leave. Make a shortcut with these actions:
