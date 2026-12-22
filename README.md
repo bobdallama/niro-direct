@@ -15,7 +15,9 @@ A native iPhone app and home-screen widgets for a Kia Niro EV (built around a 20
 4. Name your car when asked (changeable in More).
 
 ## Update
-Scriptable does not replace a script when you import a new one. It adds a copy with a number after the name. To update:
+From version 1.3 on: open **More**, tap **Check for updates**, then **Install**. Close the app and open it again. The script keeps its name, so widgets and Shortcuts keep working. It checks only when you tap it.
+
+For 1.2 and older, or if that fails, update by hand. Scriptable does not replace a script when you import a new one. It adds a copy with a number after the name. To update:
 1. Import the new `Niro Direct.scriptable`.
 2. Delete the old "Niro Direct" and any other numbered copies. Keep only the new one.
 3. Rename the new one to exactly "Niro Direct", because widgets and Shortcuts find it by name. If one stops working, choose Niro Direct in it again.
@@ -25,6 +27,7 @@ Your Kia login and settings are kept in the iPhone's Keychain, not in the script
 ## Versions
 Your version is at the bottom of **More**. If no version shows there, you have 1.0 or older.
 
+- **1.3**: Next service is back on Home, with the miles left from Kia. New versions can be installed inside the app (More, **Check for updates**). Adds steps for walk-away lock. Settings under More are grouped: tap a title to open or close it. Each screen opens at the top.
 - **1.2**: Home shows the outside temperature where the car last was, next to Climate. It is a weather forecast, not a reading from the car.
 - **1.1**: Fixes calendar climate failing with "Kia sent no vehicle data" after Kia's sign-in expires, and tries again on the next run if a start fails. Choose Apple Maps, Google Maps or Waze for event directions and Find my car (More, **Maps app**). Charge limits have − and + buttons, and their bars run from 0 to 100%. The battery and charge limit bars should no longer shrink on some iPhones. The version number shows under More.
 - **1.0**: First numbered version.
@@ -44,7 +47,7 @@ Turn on **Skip when mild** there to keep automations from starting the car when 
 
 ## Calendar climate (needs a Shortcuts automation)
 iOS does not let apps run in the background, so nothing starts the car on its own. To warm or cool the car before calendar events that have an address:
-1. Turn on Calendar climate in Schedules. **Open Shortcuts** under More takes you to the Shortcuts app for the next steps.
+1. Turn on Calendar climate in Schedules. **Open Shortcuts** (More, Calendar climate) takes you to the Shortcuts app for the next steps.
 2. Shortcuts, Automation, new Time of Day automation, set about 30 minutes before you usually leave. Add one automation for each departure time.
 3. Action: **Run Script**, choose Niro Direct, text `calendar` (see below). Choose **Run Immediately**, or turn off "Ask Before Running" on older iOS versions.
 
@@ -59,10 +62,19 @@ Instead of a fixed lead time, Shortcuts can look up the drive and the app starts
 3. **Get Travel Time**: driving, from Current Location to the Script Result.
 4. **Run Script**: Niro Direct, text `calendar`, a space, then the Travel Time variable (for example `calendar 25 min`).
 
-Then add Time of Day automations that run this shortcut every 15 or 30 minutes around the times you usually leave, set to run immediately. Under More, set **Automations run every** to match, or some trips will be missed. Start with a run 15 or 30 minutes before the earliest you would leave. The first run for an event sends a notification with the drive time and when climate can start, and Schedules shows them under the event. A Focus such as Do Not Disturb hides the notification unless you allow Scriptable in it. The app then starts climate within about 15 minutes (or 30, if you chose that) of when you need to leave. It may run climate longer than your set run time so the car stays warm or cool until you leave (30 minutes at most). The drive is measured from your phone, not the car.
+Then add Time of Day automations that run this shortcut every 15 or 30 minutes around the times you usually leave, set to run immediately. Under More, Calendar climate, set **Automations run every** to match, or some trips will be missed. Start with a run 15 or 30 minutes before the earliest you would leave. The first run for an event sends a notification with the drive time and when climate can start, and Schedules shows them under the event. A Focus such as Do Not Disturb hides the notification unless you allow Scriptable in it. The app then starts climate within about 15 minutes (or 30, if you chose that) of when you need to leave. It may run climate longer than your set run time so the car stays warm or cool until you leave (30 minutes at most). The drive is measured from your phone, not the car.
 
 ## Other Shortcuts commands
 Send any of these as the text: `lock`, `togglelock` (only locks), `climate`, `autoclimate`, `heat`, `cool`, `status`. A fixed departure time works the same way: a Time of Day automation that runs the script with `autoclimate`.
+
+## Walk-away lock
+Locks the car after your iPhone disconnects from it. In Shortcuts, tap **Automation**, then **+**:
+1. Choose **CarPlay**, or **Bluetooth** and pick your car.
+2. Turn on **Is Disconnected**, turn off **Is Connected**, and choose **Run Immediately**.
+3. Add a **Wait** action and set it to 60 seconds, so you have time to get out and close the doors.
+4. Add **Run Script** from Scriptable. Pick Niro Direct and enter the text `lock`.
+
+**This can lock your keys in the car.** Kia does not check where they are, so take them with you. It also locks if someone is still inside. You get a notification with the result. If it says the car did not lock, check it yourself.
 
 ## Unlocking and Face ID
 Shortcuts and links cannot unlock the car. Unlocking works only inside the app, after a confirmation. The app does not ask for Face ID itself. To require it, use the iPhone's own app lock (iOS 18 or later): touch and hold the Scriptable icon and choose **Require Face ID**. This locks all of Scriptable, so check afterward that your widgets and automations still work.

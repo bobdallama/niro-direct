@@ -6,7 +6,7 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.2"; // shown at the bottom of More. Changes are listed in the README.
+const APP_VERSION = "1.3"; // shown at the bottom of More. Changes are listed in the README.
 
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
@@ -1446,6 +1446,7 @@ function kiaParse(j, targets) {
     tire: { fl: !!Number(tp.frontLeft), fr: !!Number(tp.frontRight), rl: !!Number(tp.rearLeft), rr: !!Number(tp.rearRight) },
     dtc: nz(g(info, "lastVehicleInfo.activeDTC.dtcActiveCount"), 0),
     odo: nz(g(info, "vehicleConfig.vehicleDetail.vehicle.mileage"), "unknown"),
+    service: nz(g(info, "vehicleConfig.maintenance.nextServiceMile"), "unknown"), // miles left, not an odometer reading
     updated: kiaIso(g(V, "syncDate.utc")),
     where: "",
     lat: num(g(info, "lastVehicleInfo.location.coord.lat")),
@@ -1638,7 +1639,9 @@ async function tableApp() {
   const sleep = (ms) => new Promise((r) => Timer.schedule(ms, false, r));
   const TBG = IS_LIGHT ? "#f2f2f7" : "#1c1c1e";
   const bg = (row) => { row.backgroundColor = col(TBG); return row; };
-  const add = (row) => { row.dismissOnSelect = false; table.addRow(bg(row)); return row; };
+  let folded = false; // while true, new rows are left out (closed sections in More)
+  const openSecs = {}; // More sections opened since the app was opened
+  const add = (row) => { row.dismissOnSelect = false; if (!folded) table.addRow(bg(row)); return row; };
   const setStatus = (m) => { status = m; build(); };
   toastRef = (m) => setStatus(m);
 
@@ -1886,8 +1889,10 @@ async function tableApp() {
     const v = num(d.v12);
     kv("12V battery", v !== null ? Math.round(v) + "%" : "?", v === null ? null : v < V12_RED ? col(P.red) : v < V12_AMBER ? col(P.amber) : null);
     kv("Fault codes", String(d.dtc));
-    section("Mileage");
+    section("Mileage and service");
     kv("Odometer", num(d.odo) !== null ? Math.round(num(d.odo)).toLocaleString() + " mi" : "?");
+    const sv = num(d.service);
+    if (sv !== null) kv("Next service", sv < 0 ? "Overdue by " + Math.round(-sv).toLocaleString() + " mi" : "In " + Math.round(sv).toLocaleString() + " mi", sv < 0 ? col(P.amber) : null);
     const gap = new UITableRow(); gap.height = 20; add(gap); line();
     btn("More", "Settings, calendars, Kia account", null, () => { tab = "more"; build(); });
   };
@@ -2045,7 +2050,8 @@ async function tableApp() {
     const w = preheatWindow(e.when, drive, getSet()), from = clock(w.from), leave = clock(w.leave);
     return short(30) + "\nStart " + (from.slice(-2) === leave.slice(-2) ? from.slice(0, -3) : from) + ", leave " + leave;
   };
-  // Outside temperature where the car last was, for Home. Kia does not send a cabin temperature. Kept for 15 minutes.
+  // Outside temperature where the car last was, for Home. Kia does not send a cabin temperature.
+  // Kia has a field for the outside temperature too, but sends "--". Asks the weather service at most every 15 minutes.
   // Only uses the car's own location, so opening the app never asks for the phone's.
   let outside = { at: 0, spot: "", f: null };
   const loadOutside = async () => {
@@ -2164,6 +2170,17 @@ async function tableApp() {
   };
   const moreTab = () => {
     if (!d.empty) homeBtn();
+    // Tap a title to open or close the settings under it. All start closed, except signing in when that is not done.
+    const section = (t) => {
+      const open = !!openSecs[t] || (d.empty && t === "Kia account");
+      folded = false;
+      const r = new UITableRow(); r.height = 58;
+      const c = r.addText(t); c.titleFont = Font.boldSystemFont(21); c.titleColor = col(P.text); c.widthWeight = 88;
+      const v = r.addText(open ? "▾" : "▸"); v.titleFont = Font.systemFont(20); v.titleColor = col(P.dim); v.rightAligned(); v.widthWeight = 12;
+      r.onSelect = () => { openSecs[t] = !open; build(); };
+      add(r); line();
+      folded = !open;
+    };
     const account = () => {
       section("Kia account");
       setting("Sign in to Kia", "Email, password and one-time code", null, async () => {
@@ -2211,6 +2228,13 @@ async function tableApp() {
       const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
     });
     setting("Open Shortcuts", "Set up or run your climate shortcut and automations", col(P.cyan), () => Safari.open("shortcuts://"));
+    section("Walk-away lock");
+    setting("Set up walk-away lock", "Locks the car after your iPhone disconnects from it", null, async () => {
+      const a = new Alert(); a.title = "Walk-away lock";
+      a.message = "In Shortcuts, tap Automation, then +.\n\n1. Choose CarPlay or Bluetooth (pick your car).\n2. Turn on Is Disconnected, turn off Is Connected, and choose Run Immediately.\n3. Add a Wait action: 60 seconds.\n4. Add Run Script (Scriptable). Pick Niro Direct, with the text: lock\n\nThis can lock your keys in the car. Kia does not check where they are, so take them with you. It also locks if someone is still inside.";
+      a.addAction("Open Shortcuts"); a.addCancelAction("Close");
+      if ((await a.presentAlert()) === 0) Safari.open("shortcuts://");
+    });
     section("Charging");
     setting("Home charger: " + (getSet().chargerKw >= 5 ? "Level 2" : "Level 1") + " (" + getSet().chargerKw + " kW)", "Used for the 'time to charge' estimate when the car reports no power", null, async () => {
       const i = await choose("Home charger", "Pick what you charge with at home.", ["Level 1 (about 1.2 kW)", "Level 2 (about 7.2 kW)", "Type my own kW"]);
@@ -2227,14 +2251,44 @@ async function tableApp() {
       await runKia("Asking the car for fresh data", "Refresh", (cb) => kiaAction("rems/rvs", "POST", { requestType: 0 }, cb), null);
     });
     if (!d.empty) account();
+    const lastOpen = !folded;
+    folded = false; // always shown, not under a title
+    if (lastOpen) line();
+    setting("Check for updates", "Gets new versions of this app from GitHub", null, async () => {
+      setStatus("Checking for updates…");
+      try {
+        const list = await findUpdates();
+        setStatus("");
+        if (!list.length) { await note("You're up to date!", "Version " + APP_VERSION + " is the latest."); return; }
+        const v = list[0].v;
+        if (!(await confirm("Version " + v + " is available", list.map((x) => x.v + ": " + x.text).join("\n\n") + "\n\nYour Kia login and settings stay. Any changes you made to the script are replaced.", "Install", false))) return;
+        setStatus("Installing version " + v + "…");
+        await installUpdate(v);
+        setStatus("✓ Version " + v + " installed. Close and reopen the app.");
+        await note("Version " + v + " installed", "Close Niro Direct and open it again to use it.");
+      } catch (e) { setStatus(""); await fail(e); }
+    });
     const vr = new UITableRow(); vr.height = 40;
     const vt = vr.addText("Niro Direct version " + APP_VERSION); vt.titleFont = Font.systemFont(13); vt.titleColor = col(P.dim); add(vr);
   };
 
+  // Scriptable cannot scroll a table. On a new screen, only the short top part is shown for a moment, which makes
+  // iOS go back to the top. The rest is added right after. Staying on the same screen keeps its position.
+  let shownTab = null, topping = false, stale = false;
   function build() {
+    if (topping) { stale = true; return; } // drawn when the new screen fills in
+    const moved = shownTab !== null && shownTab !== tab;
+    shownTab = tab;
+    folded = false;
     table.removeAllRows();
     statusRow();
     heroRows();
+    if (!moved) { buildRest(); return; }
+    topping = true; stale = false;
+    table.reload();
+    sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
+  }
+  function buildRest() {
     if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else moreTab(); }
     else moreTab();
     if (!d.empty && ["home", "charge", "pre", "lock", "sched"].indexOf(tab) >= 0) refreshRow(); // More has its own
@@ -2248,6 +2302,50 @@ async function tableApp() {
 }
 
 
+
+// ---------- App updates ----------
+// Only runs when tapped in More. Reads this app's public GitHub page and sends nothing about you or the car.
+const UPDATE_URL = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/";
+function newerVersion(a, b) {
+  const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+async function updateGet(file) {
+  const r = new Request(UPDATE_URL + encodeURIComponent(file));
+  r.timeoutInterval = 60;
+  const t = await r.loadString();
+  if (!r.response || r.response.statusCode !== 200) throw new Error("GitHub did not send the file. Try again later.");
+  return t;
+}
+// Newer versions than this one from the README's Versions list, newest first: [{ v, text }].
+async function findUpdates() {
+  const all = (await updateGet("README.md")).split("\n").map((l) => l.match(/^- \*\*(\d+(?:\.\d+)+)\*\*: (.+)$/)).filter(Boolean);
+  if (!all.length) throw new Error("Could not read the list of versions.");
+  return all.map((m) => ({ v: m[1], text: m[2].replace(/\*\*/g, "").trim() })).filter((x) => newerVersion(x.v, APP_VERSION)).sort((a, b) => (newerVersion(a.v, b.v) ? -1 : 1));
+}
+// Replaces this script's own file, so its name stays the same. Nothing is written until the download has been checked.
+async function installUpdate(v) {
+  const path = module.filename;
+  let fm = FileManager.local();
+  if (fm.isFileStoredIniCloud(path)) fm = FileManager.iCloud();
+  const old = fm.readString(path);
+  if (!old || old.indexOf("const APP_VERSION = ") < 0) throw new Error("Could not find this script's file. Nothing was changed.");
+  let code = await updateGet("Niro Direct.js");
+  const got = (code.match(/^const APP_VERSION = "([\d.]+)"/m) || [])[1];
+  if (got !== v) throw new Error("Version " + v + " is not ready to download yet. Try again in a few minutes.");
+  if (code.indexOf("// Variables used by Scriptable.") !== 0 || !/Script\.complete\(\);\s*$/.test(code)) throw new Error("The download was incomplete. Nothing was changed.");
+  try { new (Object.getPrototypeOf(async function () {}).constructor)(code); } catch (e) { throw new Error("The download was damaged. Nothing was changed."); }
+  // Scriptable keeps the script's icon and run settings in this line, so keep the ones on this iPhone.
+  const line = /^\/\/ icon-color:.*$/m, mine = old.match(line);
+  if (mine) code = code.replace(line, () => mine[0]);
+  let saved = false;
+  try { fm.writeString(path, code); saved = fm.readString(path) === code; } catch (e) {}
+  if (!saved) {
+    try { fm.writeString(path, old); } catch (e) {}
+    throw new Error("The new version could not be saved. If the app does not open, import it again from GitHub.");
+  }
+}
 
 // Runs without opening the table, for Shortcuts, the Action Button, Back Tap and Lock Screen controls.
 // Parameter (Run Script, or ?action= in the link): lock, togglelock, climate, heat, cool, calendar, nextaddress, status.
