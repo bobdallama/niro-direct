@@ -6,14 +6,15 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.5-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.5-beta.4"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Climate presets: save the current temperatures, run time and accessories under a name, then start them from Climate.",
   "Charging history, under Charge: estimates the energy added each month, and the cost once you enter your electricity price. It starts recording now.",
   "Low-rate hours, under Charge: enter your plan's cheaper hours and price. The app warns before you charge at the regular rate, and says whether a full charge fits.",
   "Find my plan, under Charge, Low-rate hours: fills in the hours and prices for plans from more than 50 US power companies. Compare them with your bill.",
-  "ABRP (A Better Routeplanner) as a maps app, under More: tap an event to plan the drive with charging stops, starting from where the car is.",
+  "ABRP (A Better Routeplanner) as a maps app, under More: tap an event to plan the drive with charging stops, starting from where you are.",
+  "Battery use, under Charge: charts both batteries, estimates your efficiency and saves the log as a text file. Home shows a leaf when efficiency is above 3.8 mi/kWh.",
   "Low 12V battery warning: calendar climate tells you ahead of time, and when a start fails, that a weak 12V battery may be the reason.",
   "Trip range check: warns when an event may be too far for the range you have. Needs drive times from the climate shortcut.",
 ];
@@ -21,6 +22,7 @@ const WHATS_NEW = [
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
 const V12_AMBER = 65;   // below this it reads amber
+const LEAF_EFF = 3.8;   // miles per kWh above which Home shows a leaf
 const REFRESH_MIN = 15; // how often iOS is asked to refresh the widget
 // -------------------------------------------
 
@@ -909,6 +911,16 @@ function stageImage(d, W, H, o) {
     dc.drawTextInRect(o.title, R(2, 2, W * 0.6, 30));
     dc.setFont(Font.mediumSystemFont((o.rs || fs + 1) * k)); dc.setTextColor(col(P.dim));
     dc.drawTextInRect(rt, R(2, 32, sx - 6, 18));
+    if (o.leaf) {
+      // After the range: a small leaf with its vein, then the efficiency.
+      const lx = 14 + rt.length * (o.rs || fs + 1) * 0.54;
+      const lp = new Path(), pt = (x, y) => new Point((lx + x) * k, (34 + y) * k);
+      lp.move(pt(0, 12)); lp.addQuadCurve(pt(13, 0), pt(-1, 0)); lp.addQuadCurve(pt(0, 12), pt(14, 13)); lp.closeSubpath();
+      dc.addPath(lp); dc.setFillColor(col(P.green)); dc.fillPath();
+      const vn = new Path(); vn.move(pt(-1, 14)); vn.addLine(pt(8, 5));
+      dc.addPath(vn); dc.setLineWidth(1.2 * k); dc.setStrokeColor(col(P.green)); dc.strokePath();
+      dc.setTextColor(col(P.green)); dc.drawTextInRect(o.leaf, R(lx + 17, 32, 90, 18));
+    }
     dc.setTextAlignedCenter && dc.setTextAlignedCenter();
   }
   // Pills
@@ -1505,6 +1517,7 @@ async function loadDirect() {
     data.auto = localAuto();
     fm.writeString(cp, JSON.stringify(data));
     logCharge(data);
+    logBattery(data);
     return data;
   } catch (err) {
     if (fm.fileExists(cp)) {
@@ -1679,7 +1692,7 @@ async function tableApp() {
     const same = pendLim && pendLim.ac === num(d.limit) && pendLim.dc === num(d.limitDc);
     busy = true; setStatus("Getting Kia's latest data…");
     d = await loadDirect();
-    busy = false; status = ""; events = null; eventsErr = "";
+    busy = false; status = ""; events = null; eventsErr = ""; effKey = "";
     if (same) pendLim = null; // keep limits picked but not saved yet
     build();
     if (tab === "sched") loadEvents();
@@ -1814,6 +1827,13 @@ async function tableApp() {
     if (!lined) { const gap = new UITableRow(); gap.height = 20; add(gap); line(); }
     btn(busy ? "Refreshing…" : "Refresh", d.offline ? "Could not reach Kia. Showing saved data." : "Gets Kia's saved data. Does not wake the car. Updated " + ago(d.updated, d.fetchedAt) + ".", col(P.cyan), () => { if (!busy) return refresh(); });
   };
+  // Worked out once per reading, because Home is redrawn often.
+  let effKey = "", effVal = null;
+  const eff = () => {
+    const k = String(d.updated) + d.fetchedAt;
+    if (k !== effKey) { effKey = k; effVal = battEff(readBattery(), getSet().packKwh, Date.now()); }
+    return effVal;
+  };
   const heroRows = () => {
     const nm = new UITableRow(); nm.height = 46;
     const inImg = !d.empty, isHome = tab === "home";
@@ -1841,7 +1861,7 @@ async function tableApp() {
     d.eta = hm(calcMins(d)) || "";
     const hr = new UITableRow(); hr.height = 180;
     const subT = (d.where === "home" ? "At home" : d.where === "not_home" ? "Away" : "Kia") + " · updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "");
-    const ic = hr.addImage(stageImage(d, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: inImg ? CAR_NAME : "", subtitle: subT, pills: isHome }));
+    const ic = hr.addImage(stageImage(d, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: inImg ? CAR_NAME : "", subtitle: subT, pills: isHome, leaf: isHome && eff() && eff().eff > LEAF_EFF ? eff().eff.toFixed(1) + " mi/kWh" : "" }));
     ic.centerAligned();
     add(hr);
     const b = solidBar(d, 340, undefined, inImg ? "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "") : "");
@@ -1945,6 +1965,7 @@ async function tableApp() {
     foldSection("Mileage and service", odo + (svText ? " · service " + svText.charAt(0).toLowerCase() + svText.slice(1) : ""), late);
     kv("Odometer", odo);
     if (svText) kv("Next service", svText, late);
+    if (eff()) kv("Recent efficiency", "About " + eff().eff.toFixed(1) + " mi/kWh", eff().eff > LEAF_EFF ? col(P.green) : null);
     if (endFold()) line();
     btn("More", "Settings, calendars, Kia account", null, () => { tab = "more"; build(); });
   };
@@ -1991,6 +2012,7 @@ async function tableApp() {
     }
     lowRate();
     chargeHistory();
+    batteryUse();
   };
   // Time to reach the home limit, and whether that fits in one low-rate period.
   const lowRate = () => {
@@ -2058,6 +2080,36 @@ async function tableApp() {
     });
   };
   const centsText = (n) => String(Math.round(n * 10000) / 100) + "¢";
+  let useDays = 7;
+  const batteryUse = () => {
+    const e = eff(), pack = getSet().packKwh;
+    foldSection("Battery use", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > LEAF_EFF ? col(P.green) : null);
+    if (!folded) {
+      const list = readBattery(), now = Date.now(), from = now - useDays * 86400000, u = battUse(list, pack, from, Infinity);
+      const chart = (title, k, value, color) => {
+        const pts = list.filter((r) => r[0] >= from && r[k] !== null).map((r) => [r[0], r[k]]), lo = Math.min.apply(null, pts.map((q) => q[1]));
+        kv(title, value !== null ? Math.round(value) + "% now" + (pts.length > 1 ? " · low " + Math.round(lo) + "%" : "") : "?");
+        if (pts.length < 2) { kv("", "Needs more readings"); return; }
+        const r = new UITableRow(); r.height = 122;
+        const im = r.addImage(percentChart(pts, from, now, color)); im.widthWeight = 100; im.centerAligned(); add(r);
+      };
+      chart("Main battery", 1, num(d.soc), P.cyan);
+      chart("12V battery", 2, num(d.v12), P.cyan);
+      kv("Driven", Math.round(u.miles) + " mi · about " + Math.max(0, u.kwh).toFixed(1) + " kWh");
+      setting("Showing: last " + useDays + " days", "Tap for " + (useDays === 7 ? 30 : 7) + " days", null, () => { useDays = useDays === 7 ? 30 : 7; build(); });
+      setting("Save as a text file", list.length + (list.length === 1 ? " reading" : " readings") + ". You choose where it goes.", null, async () => {
+        if (!list.length) { await note("Nothing to save yet", "The log starts with the next reading from Kia."); return; }
+        try { const r = await DocumentPicker.exportString(batteryText(list, pack, new Date()), "Niro battery log.txt"); setStatus(r && r.length ? "✓ Battery log saved" : ""); }
+        catch (err) { setStatus("The battery log was not saved."); }
+      });
+      setting("How this works", "What the numbers mean", null, () => note("Battery use", "Each time the app or a widget gets a new reading from Kia, it notes both battery levels, the odometer and the range. Readings only come when the car reports to Kia, so there can be gaps.\n\nEfficiency is miles driven divided by battery used, over about the last 100 miles. It assumes a " + pack + " kWh battery and includes climate and energy lost while parked, so it can be lower than the car's own number. Stretches where the car may have charged are left out.\n\nHome shows a leaf above " + LEAF_EFF + " mi/kWh. The 12V number is a charge level, not volts. Nothing leaves this iPhone unless you save the file."));
+      if (list.length) setting("Clear battery log", "Deletes these readings from this iPhone", col(P.red), async () => {
+        if (!(await confirm("Clear the battery log?", "This cannot be undone.", "Clear", true))) return;
+        writeBattery([]); effKey = ""; setStatus("✓ Battery log cleared");
+      });
+    }
+    lined = !endFold();
+  };
   const chargeHistory = () => {
     const list = readCharges().list, now = new Date(), price = num(getSet().price) || 0;
     foldSection("Charging history", "This month: " + monthText(list, 0, price, now).replace(/^[AN]/, (c) => c.toLowerCase()));
@@ -2073,7 +2125,7 @@ async function tableApp() {
       if (!(await confirm("Clear charging history?", "This cannot be undone.", "Clear", true))) return;
       writeCharges({ last: readCharges().last, list: [] }); setStatus("✓ Charging history cleared");
     });
-    lined = !endFold();
+    endFold();
   };
   const savePresets = (list, msg) => { const s = getSet(); s.presets = list; putSet(s); setStatus(msg); };
   const newPreset = async () => {
@@ -2166,11 +2218,8 @@ async function tableApp() {
     const to = encodeURIComponent(oneLine(address)), app = mapApp()[0];
     if (app === "google") return "https://www.google.com/maps/dir/?api=1&destination=" + to + "&travelmode=driving";
     if (app === "waze") return "https://waze.com/ul?q=" + to + "&navigate=yes";
-    if (app === "abrp") {
-      const stops = [{ address: oneLine(address) }];
-      if (hasSpot()) stops.unshift({ address: "My car", lat: Number(d.lat), lon: Number(d.lon) });
-      return "https://abetterrouteplanner.com/?destinations=" + encodeURIComponent(JSON.stringify(stops));
-    }
+    // This link makes ABRP look the address up and start from the phone. Its "destinations" link needs coordinates, or the plan fails.
+    if (app === "abrp") return "https://abetterrouteplanner.com/?navigate=1&mode=d&name=" + to;
     return "http://maps.apple.com/?daddr=" + to + "&dirflg=d";
   };
   const spotUrl = (lat, lon, name) => {
@@ -2396,9 +2445,9 @@ async function tableApp() {
         await note("Connection check", L.join("\n"));
       });
       setting("Sign out of Kia", "Removes the saved email, password and tokens from this iPhone", col(P.red), async () => {
-        if (!(await confirm("Sign out?", "This deletes your Kia login, the saved car data and the charging history from this iPhone.", "Sign out", true))) return;
+        if (!(await confirm("Sign out?", "This deletes your Kia login, the saved car data, the charging history and the battery log from this iPhone.", "Sign out", true))) return;
         [KK.user, KK.pass, KK.rm, KK.sid, KK.vin, KK.vname, KK.dev, KK.cuuid].forEach(kdel);
-        try { const fm = FileManager.local(); const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE); if (fm.fileExists(cp)) fm.remove(cp); const lp = chargeLogPath(fm); if (fm.fileExists(lp)) fm.remove(lp); } catch (e) {}
+        try { const fm = FileManager.local(); const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE); if (fm.fileExists(cp)) fm.remove(cp); const lp = chargeLogPath(fm); if (fm.fileExists(lp)) fm.remove(lp); const bp = battLogPath(fm); if (fm.fileExists(bp)) fm.remove(bp); } catch (e) {}
         await note("Signed out", "Open the app again to sign in.");
       });
     };
@@ -2605,6 +2654,87 @@ function monthText(list, back, price, now) {
   const in1 = list.filter((c) => c.t1 >= m.getTime() && c.t1 < e.getTime());
   if (!in1.length) return "None recorded";
   return "About " + Math.round(in1.reduce((a, c) => a + c.kwh, 0)) + " kWh" + (price > 0 && in1.some((c) => !c.fast) ? " · " + money(homeCost(in1, price)) : "");
+}
+
+// ---------- Battery log ----------
+// One row per new reading from Kia: [time, main battery %, 12V %, odometer, state, range]. state: 0 unplugged, 1 plugged in, 2 charging.
+// Kept in a file on this iPhone. No location, name or vehicle ID.
+const BATT_LOG = "niro_battery.json";
+const BATT_MAX = 3000;
+function battLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), BATT_LOG); }
+function readBattery() {
+  try { const fm = FileManager.local(), o = JSON.parse(fm.readString(battLogPath(fm))); return Array.isArray(o) ? o : []; } catch (e) { return []; }
+}
+function writeBattery(list) { const fm = FileManager.local(); fm.writeString(battLogPath(fm), JSON.stringify(list)); }
+// Adds a reading. Returns true when the log changed.
+function addBattery(list, d) {
+  const t = Date.parse(d.updated), soc = num(d.soc);
+  if (soc === null || isNaN(t)) return false;
+  const n = list.length, last = list[n - 1];
+  if (last && t <= last[0]) return false;
+  const row = [t, soc, num(d.v12), num(d.odo), d.charging === "on" ? 2 : d.plug === "on" ? 1 : 0, num(d.range)];
+  const same = (a) => a && a.slice(1).join() === row.slice(1).join();
+  if (same(last) && same(list[n - 2])) last[0] = t; // nothing changed: move the end of the flat stretch
+  else list.push(row);
+  if (list.length > BATT_MAX) list.splice(0, list.length - BATT_MAX);
+  return true;
+}
+function logBattery(d) { try { const l = readBattery(); if (addBattery(l, d)) writeBattery(l); } catch (e) {} }
+// Miles driven and energy used, newest first, until enough miles or the start time is reached. Includes climate and parked losses.
+// Skipped: stretches that began plugged in or gained charge, and ones too good to be true, because a charge may be hidden in them.
+function battUse(list, pack, since, maxMiles) {
+  let miles = 0, pct = 0;
+  for (let i = list.length - 1; i > 0 && miles < maxMiles; i--) {
+    const a = list[i - 1], b = list[i];
+    if (a[0] < since) break;
+    const drop = a[1] - b[1], mi = a[3] !== null && b[3] !== null ? b[3] - a[3] : null;
+    if (mi === null || mi < 0 || a[4] > 0 || drop <= -3 || (drop < 0 && b[4] > 0)) continue;
+    if (mi >= 20 && mi > drop / 100 * pack * 7) {
+      // The odometer can arrive a reading after the battery level, so judge this stretch together with the one before it.
+      const z = list[i - 2], zd = z ? z[1] - b[1] : 0, zm = z && z[3] !== null ? b[3] - z[3] : null;
+      if (!z || z[0] < since || z[4] > 0 || z[1] < a[1] || zm === null || zm < mi || zm > zd / 100 * pack * 7) continue;
+      miles += zm; pct += zd; i--;
+      continue;
+    }
+    miles += mi; pct += drop;
+  }
+  return { miles: miles, kwh: pct / 100 * pack, pct: pct };
+}
+// Miles per kWh over about the last 100 miles, or null until there is enough to go on.
+function battEff(list, pack, now) {
+  const u = battUse(list, pack, now - 30 * 86400000, 100);
+  return u.miles >= 30 && u.pct >= 10 ? { eff: u.miles / u.kwh, miles: u.miles } : null;
+}
+// The log as plain text, oldest first.
+function batteryText(list, pack, now) {
+  const z = (n) => String(n).padStart(2, "0"), L = (v, w) => String(v).padEnd(w), e = battEff(list, pack, now.getTime());
+  const day = (t) => t.getFullYear() + "-" + z(t.getMonth() + 1) + "-" + z(t.getDate()), tm = (t) => z(t.getHours()) + ":" + z(t.getMinutes());
+  const v = (x, u) => (x === null || x === undefined ? "--" : Math.round(x) + u);
+  return ["Niro Direct battery log", "Saved " + day(now) + " " + tm(now),
+    "Efficiency: " + (e ? "about " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "not enough driving yet"),
+    "Assumes a " + pack + " kWh battery. The 12V figure is the charge level the car reports, not volts.", "",
+    L("Date", 12) + L("Time", 7) + L("Battery", 9) + L("12V", 6) + L("Odometer", 12) + L("Range", 9) + "Status"
+  ].concat(list.map((r) => { const t = new Date(r[0]); return L(day(t), 12) + L(tm(t), 7) + L(v(r[1], "%"), 9) + L(v(r[2], "%"), 6) + L(v(r[3], " mi"), 12) + L(v(r[5], " mi"), 9) + ["Unplugged", "Plugged in", "Charging"][r[4]]; })).join("\n") + "\n";
+}
+// A line from 0 to 100%. pts: [[time, percent]].
+function percentChart(pts, from, to, color) {
+  const W = 720, H = 210, x0 = 76, x1 = W - 14, y0 = 14, y1 = H - 40, dc = new DrawContext();
+  dc.size = new Size(W, H); dc.opaque = false; dc.respectScreenScale = false;
+  const X = (t) => x0 + (x1 - x0) * (t - from) / (to - from), Y = (p) => y1 - (y1 - y0) * Math.max(0, Math.min(100, p)) / 100;
+  dc.setFont(Font.systemFont(22)); dc.setTextColor(col(P.dim));
+  [0, 50, 100].forEach((p) => {
+    const g = new Path(); g.move(new Point(x0, Y(p))); g.addLine(new Point(x1, Y(p)));
+    dc.addPath(g); dc.setLineWidth(1); dc.setStrokeColor(new Color(FGH, 0.18)); dc.strokePath();
+    dc.setTextAlignedRight(); dc.drawTextInRect(p + "%", new Rect(0, Y(p) - 14, x0 - 12, 28));
+  });
+  const md = (t) => { const q = new Date(t); return (q.getMonth() + 1) + "/" + q.getDate(); };
+  dc.setTextAlignedLeft(); dc.drawTextInRect(md(from), new Rect(x0, y1 + 8, 100, 28));
+  dc.setTextAlignedRight(); dc.drawTextInRect("Today", new Rect(x1 - 100, y1 + 8, 100, 28));
+  const l = new Path();
+  pts.forEach((q, i) => { const pt = new Point(X(q[0]), Y(q[1])); if (i) l.addLine(pt); else l.move(pt); });
+  dc.addPath(l); dc.setLineWidth(4); dc.setStrokeColor(col(color)); dc.strokePath();
+  const e = pts[pts.length - 1]; dc.setFillColor(col(color)); dc.fillEllipse(new Rect(X(e[0]) - 7, Y(e[1]) - 7, 14, 14));
+  return dc.getImage();
 }
 
 // ---------- Ready-made shortcuts ----------
