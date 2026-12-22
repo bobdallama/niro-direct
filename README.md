@@ -33,6 +33,8 @@ Charge start/stop, lock/unlock (unlock works only inside the app and asks you to
 ## Auto climate
 "Auto" checks the outside temperature (free Open-Meteo, location of the car, else your phone) and heats below your threshold, otherwise cools. Set temperatures, run time and the threshold under Climate, Auto settings.
 
+Turn on **Skip when mild** there to keep automations from starting the car when the outside temperature is within a range you set (50 to 70°F to begin with). It applies to `autoclimate` and calendar preheat. The Start auto button and the `climate` parameter always run.
+
 ## Calendar preheat (needs a Shortcuts automation)
 iOS does not let apps run in the background, so nothing starts the car on its own. To preheat before calendar events that have an address:
 1. Turn on Calendar preheat in Schedules.

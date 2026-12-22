@@ -24,7 +24,7 @@ function themePref() {
 // ---------- Settings kept on this iPhone ----------
 const KEY_SET = "niro_settings";
 const DEFAULTS = {
-  heatTemp: 72, coolTemp: 70, edge: 0, run: 10,
+  heatTemp: 72, coolTemp: 70, edge: 0, run: 10, mild: false, mildLo: 50, mildHi: 70,
   hDef: true, hRear: true, hAcc: true, hDrv: true, hPas: false, cDrv: false, cPas: false,
   calOn: false, lead: 30, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64
 };
@@ -36,10 +36,11 @@ function putSet(o) { try { Keychain.set(KEY_SET, JSON.stringify(o)); } catch (e)
 // Same shape the screens already use: numbers as text, switches as "on"/"off".
 const AUTO = {
   heatTemp: "input_number.heatTemp", coolTemp: "input_number.coolTemp", edge: "input_number.edge", run: "input_number.run", lead: "input_number.lead",
+  mild: "input_boolean.mild", mildLo: "input_number.mildLo", mildHi: "input_number.mildHi",
   hDef: "input_boolean.hDef", hRear: "input_boolean.hRear", hAcc: "input_boolean.hAcc", hDrv: "input_boolean.hDrv", hPas: "input_boolean.hPas",
   cDrv: "input_boolean.cDrv", cPas: "input_boolean.cPas", calOn: "input_boolean.calOn", skipped: "input_text.skipped"
 };
-const AUTO_RANGE = { heatTemp: [62, 82], coolTemp: [62, 82], edge: [-10, 10], run: [1, 30], lead: [10, 90] };
+const AUTO_RANGE = { heatTemp: [62, 82], coolTemp: [62, 82], edge: [-10, 10], run: [1, 30], lead: [10, 90], mildLo: [30, 85], mildHi: [30, 95] };
 function localAuto() {
   const s = getSet(), o = {};
   Object.keys(AUTO).forEach((k) => { const v = s[k]; o[k] = typeof v === "boolean" ? (v ? "on" : "off") : String(v); });
@@ -1567,13 +1568,16 @@ function climateBodyFor(mode, s) {
   return { body: body, temp: temp };
 }
 // mode: "heat", "cool" or "auto". Returns { result, mode, temp, outside }.
-async function autoClimate(mode, cb, status, run) {
+// With skipMild (automations only), result is "mild" and nothing is sent when it is mild outside and that setting is on.
+async function autoClimate(mode, cb, status, run, skipMild) {
   const s = getSet();
   if (run) s.run = run;
   let m = mode, outside = null;
   if (m === "auto") {
     const d0 = status || await kiaStatus();
     outside = await outsideF(d0);
+    const o = Math.round(outside);
+    if (skipMild && s.mild && o >= s.mildLo && o <= s.mildHi) return { result: "mild", mode: m, temp: null, outside: outside };
     m = outside < 59 + (s.edge || 0) ? "heat" : "cool";
   }
   const cb2 = climateBodyFor(m, s);
@@ -1912,6 +1916,11 @@ async function tableApp() {
     as("coolTemp", "Cool temperature", "°F", 62, 82);
     as("edge", "Heat below about (outside)", "°F", 49, 69, (v) => Math.round(59 + v));
     as("run", "Run time", " min", 1, 30);
+    btn("Skip when mild: " + (a.mild ? "On" : "Off"), "Automations and calendar preheat don't start the car when it's mild outside. Start auto here always runs.", a.mild ? col(P.green) : null, () => flip("mild", "Skip when mild"));
+    if (a.mild) {
+      as("mildLo", "Skip from (outside)", "°F", 30, Math.min(85, a.mildHi));
+      as("mildHi", "Skip up to (outside)", "°F", Math.max(30, a.mildLo), 95);
+    }
   };
   // Opens Maps at the car's last reported spot (from Kia's own data).
   const findCar = async () => {
@@ -2134,7 +2143,8 @@ async function headless(act, extra) {
       return;
     }
     if (act === "climate" || act === "autoclimate" || act === "heat" || act === "cool") {
-      const r = await autoClimate(act === "heat" || act === "cool" ? act : "auto", null, null);
+      const r = await autoClimate(act === "heat" || act === "cool" ? act : "auto", null, null, null, act === "autoclimate");
+      if (r.result === "mild") { await out("Skipped climate. It's " + Math.round(r.outside) + "°F outside."); return; }
       await out(r.result === "done" ? "Started " + r.mode + " at " + r.temp + "°F ✓" : r.result === "failed" ? "Kia says the car did not start climate." : "Climate sent (" + r.mode + "). No answer from the car yet.");
       return;
     }
@@ -2155,7 +2165,8 @@ async function headless(act, extra) {
         run = plan.run;
       }
       markDone(e.key);
-      const r = await autoClimate("auto", null, null, run);
+      const r = await autoClimate("auto", null, null, run, true);
+      if (r.result === "mild") { await out("Skipped climate for " + e.title + ". It's " + Math.round(r.outside) + "°F outside."); return; }
       const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + r.temp + "°F";
       await out(r.result === "done" ? to + " for " + e.title + " ✓" : r.result === "failed" ? "Kia says the car did not start " + doing + " for " + e.title + "." : to + " sent for " + e.title + ". No answer from the car yet.");
       return;
