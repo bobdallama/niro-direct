@@ -24,6 +24,9 @@ For 1.2 and older, or if that fails, update by hand. Scriptable does not replace
 
 Your Kia login and settings are kept in the iPhone's Keychain, not in the script, so they stay.
 
+## Beta versions
+New features are tried out in the [beta folder](beta) first. Betas get less testing, so something may not work. Version 1.3 does not find them, so the first one has to be imported by hand. Its README has the steps and how to go back.
+
 ## Versions
 Your version is at the bottom of **More**. If no version shows there, you have 1.0 or older.
 

@@ -1,0 +1,19 @@
+# Niro Direct beta
+
+Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
+
+## Install
+**If your version has Beta updates under More:** turn it on there, then tap **Install**.
+
+**If it doesn't (1.3 and older):** import `Niro Direct.scriptable` from this folder by hand this one time.
+1. Open `Niro Direct.scriptable` here, download it and import it into Scriptable.
+2. Delete the old "Niro Direct".
+3. Rename the new one to exactly "Niro Direct", because widgets and Shortcuts find it by name.
+
+Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
+
+## Go back
+In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
+
+## Versions
+- **1.4-beta.1**: Sections on Home, Climate and Schedules open and close when you tap their title. Closed titles show the main details, and Car status opens by itself when something is wrong. Schedules shows Calendar climate once. Adds Beta updates under More.
