@@ -616,8 +616,7 @@ function largeWidget(d) {
   r2.addSpacer();
   chip(r2, "CLIMATE", climateText(d), col(P.text), cw, chh);
   r2.addSpacer();
-  const sv = num(d.service);
-  chip(r2, "NEXT SERVICE", sv !== null ? Math.round(sv).toLocaleString() + " mi" : "?", col(P.text), cw, chh);
+  chip(r2, "CABLE", d.charging === "on" ? "Charging" : d.plug === "on" ? "Plugged in" : "Unplugged", d.charging === "on" ? col(P.cyan) : col(P.text), cw, chh);
   w.addSpacer(8);
 
   const acts = w.addStack();
@@ -945,7 +944,7 @@ function stageImage(d, W, H, o) {
 // Solid battery bar like the app: grey track, fill (amber under 20%, green while charging, white otherwise), limit tick and label.
 function solidBar(d, W, sym, note) {
   const soc = num(d.soc), lim = num(d.limit), chg = d.charging === "on";
-  const k = 2, bh = 6, hasL = !!(lim && lim < 100), yo = sym && hasL ? 12 : 0, H = yo + bh + (hasL || note ? 13 : 2);
+  const k = 2, bh = 6, hasL = !!(lim && lim < 100), yo = sym && hasL ? 12 : 0, H = yo + bh + (note ? 18 : hasL ? 13 : 2); // a note needs room for letters that hang down
   const dc = new DrawContext();
   dc.size = new Size(W * k, H * k);
   dc.opaque = false;
@@ -1445,7 +1444,6 @@ function kiaParse(j, targets) {
     tire: { fl: !!Number(tp.frontLeft), fr: !!Number(tp.frontRight), rl: !!Number(tp.rearLeft), rr: !!Number(tp.rearRight) },
     dtc: nz(g(info, "lastVehicleInfo.activeDTC.dtcActiveCount"), 0),
     odo: nz(g(info, "vehicleConfig.vehicleDetail.vehicle.mileage"), "unknown"),
-    service: "unknown",
     updated: kiaIso(g(V, "syncDate.utc")),
     where: "",
     lat: num(g(info, "lastVehicleInfo.location.coord.lat")),
@@ -1874,9 +1872,8 @@ async function tableApp() {
     const v = num(d.v12);
     kv("12V battery", v !== null ? Math.round(v) + "%" : "?", v === null ? null : v < V12_RED ? col(P.red) : v < V12_AMBER ? col(P.amber) : null);
     kv("Fault codes", String(d.dtc));
-    section("Mileage and service");
+    section("Mileage");
     kv("Odometer", num(d.odo) !== null ? Math.round(num(d.odo)).toLocaleString() + " mi" : "?");
-    kv("Next service", num(d.service) !== null ? Math.round(num(d.service)).toLocaleString() + " mi" : "?");
     const gap = new UITableRow(); gap.height = 20; add(gap); line();
     btn("More", "Settings, calendars, Kia account", null, () => { tab = "more"; build(); });
   };
