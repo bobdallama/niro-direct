@@ -16,4 +16,5 @@ Your Kia login and settings stay. A beta that you import by hand finds newer bet
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.4-beta.2**: Looks for a new version each time you open the app, and shows it on Home and under More. Only a major version, such as 2.0, also pops up, once. Nothing installs until you tap it. Widgets and Shortcuts never check.
 - **1.4-beta.1**: Sections on Home, Climate and Schedules open and close when you tap their title. Closed titles show the main details, and Car status opens by itself when something is wrong. Schedules shows Calendar climate once. Adds Beta updates under More.

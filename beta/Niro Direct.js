@@ -6,7 +6,7 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.4-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.4-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
@@ -1656,12 +1656,14 @@ async function tableApp() {
     build();
     if (tab === "sched") loadEvents();
   };
+  let asking = false; // true while a question is on screen
   const confirm = async (title, msg, label, destructive) => {
     const a = new Alert();
     a.title = title; a.message = msg;
     if (destructive) a.addDestructiveAction(label); else a.addAction(label);
     a.addCancelAction("Cancel");
-    return (await a.presentAlert()) === 0;
+    asking = true;
+    try { return (await a.presentAlert()) === 0; } finally { asking = false; }
   };
   const fail = async (e) => { const a = new Alert(); a.title = "Failed"; a.message = String(e && e.message || e); a.addAction("OK"); await a.presentAlert(); };
   const WAKE = " Kia can take 10 to 30 seconds to act.";
@@ -1898,6 +1900,8 @@ async function tableApp() {
     const calOn = !!d.auto && d.auto.calOn === "on";
     if (calOn && events === null && !eventsErr && !eventsBusy) loadEvents();
     act("cal", P.yellow, false, "Schedules", calOn ? nextEventText() : "Calendar climate off", goSched, calOn ? "On" : "Off", () => flip("calOn", "Calendar climate"), null, 14);
+    // Under the main buttons, so they do not move when this appears.
+    if (update) btn("Version " + verText(update.v) + " is available", "Tap to see what's new and install it", col(P.green), checkUpdates);
     const v = num(d.v12), codes = num(d.dtc) || 0;
     const bad = [d.tires === "on" ? "Tires low" : "", v !== null && v < V12_AMBER ? "12V battery " + Math.round(v) + "%" : "", codes > 0 ? codes + (codes === 1 ? " fault code" : " fault codes") : ""].filter(Boolean);
     const red = d.tires === "on" || codes > 0 || (v !== null && v < V12_RED);
@@ -2186,6 +2190,41 @@ async function tableApp() {
       add(r);
     });
   };
+  // Looks for a new version once each time the app opens. Says nothing if there is none or GitHub cannot be reached.
+  let update = null;
+  const quietCheck = async () => {
+    let list;
+    try { list = await findUpdates(!!getSet().beta); } catch (e) { return; }
+    update = list[0] || null;
+    if (!update) return;
+    if (tab === "home" || tab === "more") build();
+    // A new first number (1.x to 2.0) also pops up, once. Not while something else is going on; then it waits for the next opening.
+    const major = (v) => parseInt(v, 10), key = major(update.v) + (isBeta(update.v) ? "b" : "");
+    if (major(update.v) <= major(APP_VERSION) || getSet().majorSeen === key || tab !== "home" || busy || status || asking) return;
+    const st = getSet(); st.majorSeen = key; putSet(st);
+    try { await offerUpdate(list); } catch (e) { setStatus(""); await fail(e); }
+  };
+  const offerUpdate = async (list) => {
+    const x = list[0];
+    if (await confirm("Version " + verText(x.v) + " is available", list.map((u) => verText(u.v) + ": " + u.text).join("\n\n") + "\n\nYour Kia login and settings stay. Any changes you made to the script are replaced.", "Install", false)) await doInstall(x);
+  };
+  const checkUpdates = async () => {
+    setStatus("Checking for updates…");
+    try {
+      const list = await findUpdates(!!getSet().beta);
+      update = list[0] || null;
+      setStatus("");
+      if (!list.length) { await note("You're up to date!", "Version " + verText(APP_VERSION) + " is the latest" + (getSet().beta ? ", including betas." : ".")); return; }
+      await offerUpdate(list);
+    } catch (e) { setStatus(""); await fail(e); }
+  };
+  const doInstall = async (x) => {
+    setStatus("Installing version " + verText(x.v) + "…");
+    await installUpdate(x);
+    update = null;
+    setStatus("✓ Version " + verText(x.v) + " installed. Close and reopen the app.");
+    await note("Version " + verText(x.v) + " installed", "Close Niro Direct and open it again to use it.");
+  };
   const moreTab = () => {
     if (!d.empty) homeBtn();
     const account = () => {
@@ -2259,24 +2298,8 @@ async function tableApp() {
     });
     if (!d.empty) account();
     if (endFold()) line(); // the rest is always shown
-    const checkUpdates = async () => {
-      setStatus("Checking for updates…");
-      try {
-        const list = await findUpdates(!!getSet().beta);
-        setStatus("");
-        if (!list.length) { await note("You're up to date!", "Version " + verText(APP_VERSION) + " is the latest" + (getSet().beta ? ", including betas." : ".")); return; }
-        const x = list[0];
-        if (!(await confirm("Version " + verText(x.v) + " is available", list.map((u) => verText(u.v) + ": " + u.text).join("\n\n") + "\n\nYour Kia login and settings stay. Any changes you made to the script are replaced.", "Install", false))) return;
-        await doInstall(x);
-      } catch (e) { setStatus(""); await fail(e); }
-    };
-    const doInstall = async (x) => {
-      setStatus("Installing version " + verText(x.v) + "…");
-      await installUpdate(x);
-      setStatus("✓ Version " + verText(x.v) + " installed. Close and reopen the app.");
-      await note("Version " + verText(x.v) + " installed", "Close Niro Direct and open it again to use it.");
-    };
-    setting("Check for updates", "Gets new versions of this app from GitHub", null, checkUpdates);
+    if (update) setting("Version " + verText(update.v) + " is available", "Tap to see what's new and install it", col(P.green), checkUpdates);
+    else setting("Check for updates", "Gets new versions of this app from GitHub", null, checkUpdates);
     const beta = !!getSet().beta;
     setting("Beta updates: " + (beta ? "On" : "Off"), beta ? "Check for updates also finds test versions" : "Try new features before everyone else", beta ? col(P.green) : null, async () => {
       const save = (on) => { const s = getSet(); s.beta = on; putSet(s); setStatus("✓ Beta updates: " + (on ? "on" : "off")); };
@@ -2286,6 +2309,7 @@ async function tableApp() {
         await checkUpdates();
         return;
       }
+      if (update && isBeta(update.v)) update = null;
       save(false);
       if (!isBeta(APP_VERSION)) return;
       try {
@@ -2323,13 +2347,14 @@ async function tableApp() {
   }
   if (tab === "sched") loadEvents();
   build();
+  quietCheck();
   await table.present(false);
 }
 
 
 
 // ---------- App updates ----------
-// Only runs when tapped in More. Reads this app's public GitHub page and sends nothing about you or the car.
+// Runs when the app opens and when tapped, never from widgets or Shortcuts. Reads this app's public GitHub page and sends nothing about you or the car.
 const UPDATE_URL = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/";
 // Regular versions are in the main folder and betas in the beta folder. Each has a README with a Versions list.
 const isBeta = (v) => /-beta\./.test(v);
