@@ -26,7 +26,7 @@ const KEY_SET = "niro_settings";
 const DEFAULTS = {
   heatTemp: 72, coolTemp: 70, edge: 0, run: 10,
   hDef: true, hRear: true, hAcc: true, hDrv: true, hPas: false, cDrv: false, cPas: false,
-  calOn: false, lead: 30, skipped: "", chargerKw: 1.2, packKwh: 64
+  calOn: false, lead: 30, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64
 };
 function getSet() {
   try { if (Keychain.contains(KEY_SET)) return Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))); } catch (e) {}
@@ -1499,6 +1499,14 @@ function calEvent(ev) {
   return { title: String(ev.title || "(no title)"), when: t, allDay: allDay, loc: loc, real: real, key: key };
 }
 
+// An event's address on one line, for Maps and Shortcuts.
+const oneLine = (loc) => String(loc).replace(/\s*[\r\n]+\s*/g, ", ");
+// iOS Calendar events from the calendars left on in More. calOff holds the ids of the ones switched off.
+async function calendarEvents(from, to, s) {
+  const off = s.calOff || [];
+  return (await CalendarEvent.between(from, to)).filter((ev) => !(ev.calendar && off.indexOf(ev.calendar.identifier) >= 0));
+}
+
 // ---------- Drive time for calendar preheat ----------
 // Shortcuts gets the drive time from Apple Maps and passes it in, as in "calendar 25 min".
 const DRIVE_LOOKAHEAD_MIN = 180; // how far ahead to look for the next event
@@ -1525,7 +1533,7 @@ const doneEvents = () => kcGet("niro_last_event").split(",").filter(Boolean);
 const markDone = (key) => kset("niro_last_event", doneEvents().filter((k) => k !== key).concat(key).slice(-5).join(","));
 // The next event with an address that is not skipped and not already preheated.
 async function nextEvent(s, minutes, now, upcomingOnly) {
-  const list = (await CalendarEvent.between(now, new Date(now.getTime() + minutes * 60000))).map((ev) => calEvent(ev)).filter((e) => e.real && !e.allDay && (!upcomingOnly || e.when > now)).sort((a, b) => a.when - b.when);
+  const list = (await calendarEvents(now, new Date(now.getTime() + minutes * 60000), s)).map((ev) => calEvent(ev)).filter((e) => e.real && !e.allDay && (!upcomingOnly || e.when > now)).sort((a, b) => a.when - b.when);
   const no = String(s.skipped || "").split(",").filter(Boolean).concat(doneEvents());
   return list.find((x) => no.indexOf(x.key) < 0);
 }
@@ -1586,7 +1594,7 @@ async function tableApp() {
     CAR_NAME = kcGet(KEY_NAME);
   }
   let d = await loadDirect();
-  let tab = START_TAB || "home", status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "";
+  let tab = START_TAB || "home", status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", cals = null, calsErr = "";
   const table = new UITable();
   table.showSeparators = false;
   const sleep = (ms) => new Promise((r) => Timer.schedule(ms, false, r));
@@ -1717,14 +1725,14 @@ async function tableApp() {
       if (!isHome) {
         const bk0 = new UITableRow(); bk0.height = 34;
         const bk = bk0.addButton("‹ Back"); bk.titleFont = Font.semiboldSystemFont(17); bk.titleColor = col(P.cyan); bk.leftAligned && bk.leftAligned();
-        bk.onTap = () => { tab = tab === "carcolor" ? "more" : "home"; build(); };
+        bk.onTap = () => { tab = tab === "carcolor" || tab === "calpick" ? "more" : "home"; build(); };
         add(bk0);
       }
     } else {
     if (tab === "home") nm.addText("").widthWeight = 22;
     else {
       const bk = nm.addButton("‹ Back"); bk.titleFont = Font.semiboldSystemFont(17); bk.titleColor = col(P.cyan); bk.widthWeight = 22;
-      bk.onTap = () => { tab = tab === "carcolor" ? "more" : "home"; build(); };
+      bk.onTap = () => { tab = tab === "carcolor" || tab === "calpick" ? "more" : "home"; build(); };
     }
     const c = nm.addText(CAR_NAME, (d.empty ? (d.error || "No data") : (d.where === "home" ? "At home" : d.where === "not_home" ? "Away" : "Kia") + " · updated " + ago(d.updated, d.fetchedAt)) + (d.offline ? " · offline" : ""));
     c.titleFont = Font.boldSystemFont(24); c.titleColor = col(P.text);
@@ -1935,9 +1943,14 @@ async function tableApp() {
   const loadEvents = async () => {
     try {
       const now = new Date(), end = new Date(now.getTime() + 72 * 3600 * 1000);
-      const list = await CalendarEvent.between(now, end);
+      const list = await calendarEvents(now, end, getSet());
       events = list.map((ev) => calEvent(ev)).sort((x, y) => x.when - y.when).slice(0, 25); eventsErr = "";
     } catch (err) { eventsErr = String(err && err.message || err) + " (Allow Calendars for Scriptable in iOS Settings.)"; }
+    build();
+  };
+  const loadCals = async () => {
+    try { cals = (await Calendar.forEvents()).map((c) => ({ id: c.identifier, title: String(c.title || "(no name)") })).sort((x, y) => x.title.localeCompare(y.title)); calsErr = ""; }
+    catch (err) { calsErr = String(err && err.message || err) + " (Allow Calendars for Scriptable in iOS Settings.)"; }
     build();
   };
   const goSched = () => { tab = "sched"; events = null; eventsErr = ""; build(); loadEvents(); };
@@ -1951,7 +1964,8 @@ async function tableApp() {
     let next = cur.filter((k) => k !== e.key);
     if (!isSkipped) next.push(e.key);
     const live = {}; (events || []).forEach((x) => { if (x.key) live[x.key] = 1; });
-    next = next.filter((k) => live[k]);
+    // Forget skipped events that are over, but not ones hidden because their calendar is switched off.
+    if (!(getSet().calOff || []).length) next = next.filter((k) => live[k]);
     const val = next.join(",");
     d.auto = Object.assign({}, d.auto); d.auto.skipped = val;
     await autoSet("skipped", val);
@@ -1968,7 +1982,7 @@ async function tableApp() {
     sw("calOn", "Calendar preheat", "Starts auto climate before events that have an address");
     const a = autoView(d.auto);
     if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); });
-    head("Next 3 days", "Tap an event to switch its preheat on or off");
+    head("Next 3 days", "Tap an event for directions in Apple Maps. Tap Preheat or Skipped to switch it.");
     if (eventsErr) { const r = new UITableRow(); r.height = 70; const c = r.addText("Could not load events", eventsErr); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = col(P.amber); c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim); add(r); }
     else if (events === null) { const r = new UITableRow(); r.height = 44; const c = r.addText("Loading events…"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
     else if (!events.length) { const r = new UITableRow(); r.height = 44; const c = r.addText("No events in the next 3 days"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
@@ -1979,13 +1993,38 @@ async function tableApp() {
         const skipped = e.key && sk.indexOf(e.key) >= 0;
         const sub = timeText(e) + (e.real ? " · " + e.loc.split(",")[0].slice(0, 34) : (e.allDay ? "" : " · no address"));
         const t = r.addText(e.title, sub); t.titleFont = Font.semiboldSystemFont(15); t.titleColor = e.real && !skipped ? col(P.text) : col(P.dim); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 72;
-        const v = r.addText(!e.real ? "No preheat" : skipped ? "Skipped" : "Preheat"); v.titleFont = Font.semiboldSystemFont(13); v.titleColor = !e.real ? col(P.dim) : skipped ? col(P.amber) : col(P.green); v.rightAligned(); v.widthWeight = 28;
-        if (e.real) r.onSelect = () => toggleEvent(e);
+        const v = e.real ? r.addButton(skipped ? "Skipped" : "Preheat") : r.addText("No preheat"); v.titleFont = Font.semiboldSystemFont(13); v.titleColor = !e.real ? col(P.dim) : skipped ? col(P.amber) : col(P.green); v.rightAligned(); v.widthWeight = 28;
+        if (e.real) {
+          v.onTap = () => toggleEvent(e);
+          r.onSelect = () => Safari.open("http://maps.apple.com/?daddr=" + encodeURIComponent(oneLine(e.loc)) + "&dirflg=d");
+        }
         add(r);
       });
       const r = new UITableRow(); r.height = 40; const c = r.addButton("Reload events"); c.titleColor = col(P.cyan); c.centerAligned(); c.onTap = () => { events = null; build(); loadEvents(); }; add(r);
     }
     head("Fixed departure times", "Use a Shortcuts time-of-day automation. See the README.");
+  };
+  const calPickTab = () => {
+    homeBtn();
+    btn("← Back to settings", "", null, () => { tab = "more"; build(); });
+    head("Calendars", "Events in calendars that are off are hidden in Schedules and never start climate. New calendars start on.");
+    const line = (text, sub, c) => { const r = new UITableRow(); r.height = sub ? 70 : 44; const x = r.addText(text, sub || ""); x.titleFont = Font.systemFont(14); x.titleColor = col(c); x.subtitleFont = Font.systemFont(11); x.subtitleColor = col(P.dim); add(r); };
+    if (calsErr) { line("Could not load calendars", calsErr, P.amber); return; }
+    if (cals === null) { line("Loading calendars…", "", P.dim); return; }
+    if (!cals.length) { line("No calendars found", "", P.dim); return; }
+    const off = getSet().calOff || [];
+    cals.forEach((c) => {
+      const on = off.indexOf(c.id) < 0;
+      const r = new UITableRow(); r.height = 46;
+      const t = r.addText(c.title); t.titleFont = Font.semiboldSystemFont(16); t.titleColor = col(on ? P.text : P.dim); t.widthWeight = 78;
+      const v = r.addText(on ? "On" : "Off"); v.titleFont = Font.semiboldSystemFont(16); v.titleColor = on ? col(P.green) : col(P.dim); v.rightAligned(); v.widthWeight = 22;
+      r.onSelect = () => {
+        const s = getSet(), live = cals.map((x) => x.id), cur = (s.calOff || []).filter((id) => live.indexOf(id) >= 0);
+        s.calOff = on ? cur.concat(c.id) : cur.filter((id) => id !== c.id);
+        putSet(s); setStatus("✓ " + c.title + ": " + (on ? "off" : "on"));
+      };
+      add(r);
+    });
   };
   const carColorTab = () => {
     homeBtn();
@@ -2024,6 +2063,9 @@ async function tableApp() {
       try { await kiaCall("ownr/gvl", "GET"); L.push("Kia check: OK"); } catch (e) { L.push("Kia check: " + String(e.message || e)); }
       await note("Connection check", L.join("\n"));
     });
+    head("Calendar preheat");
+    const offN = (getSet().calOff || []).length;
+    btn("Calendars: " + (offN ? offN + " off" : "all on"), "Choose which calendars can start climate", null, () => { tab = "calpick"; cals = null; calsErr = ""; build(); loadCals(); });
     head("This car");
     btn("Car name: " + CAR_NAME, "Shown at the top of the app and on the widgets", null, async () => {
       const r = await askText("Car name", "What should the app call your car?", [{ ph: "Name", val: CAR_NAME }]);
@@ -2049,7 +2091,7 @@ async function tableApp() {
     table.removeAllRows();
     statusRow();
     heroRows();
-    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else moreTab(); }
+    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else moreTab(); }
     else moreTab();
     const f = new UITableRow(); f.height = 600; add(f);
     table.reload();
@@ -2073,7 +2115,7 @@ async function headless(act, extra) {
   if (act === "nextaddress") {
     try {
       const s = getSet(), e = s.calOn ? await nextEvent(s, DRIVE_LOOKAHEAD_MIN, new Date(), true) : null;
-      if (e) Script.setShortcutOutput(e.loc.replace(/\s*[\r\n]+\s*/g, ", "));
+      if (e) Script.setShortcutOutput(oneLine(e.loc));
     } catch (err) { console.log(String(err)); }
     return;
   }
