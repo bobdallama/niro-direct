@@ -24,7 +24,7 @@ function themePref() {
 // ---------- Settings kept on this iPhone ----------
 const KEY_SET = "niro_settings";
 const DEFAULTS = {
-  heatTemp: 72, coolTemp: 70, edge: 0, run: 10, mild: false, mildLo: 50, mildHi: 70,
+  heatTemp: 72, coolTemp: 70, edge: 0, run: 10, mild: false, mildLo: 50, mildHi: 70, units: "F",
   hDef: true, hRear: true, hAcc: true, hDrv: true, hPas: false, cDrv: false, cPas: false,
   calOn: false, lead: 30, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64
 };
@@ -33,6 +33,14 @@ function getSet() {
   return Object.assign({}, DEFAULTS);
 }
 function putSet(o) { try { Keychain.set(KEY_SET, JSON.stringify(o)); } catch (e) {} }
+// Temperatures are saved and sent to Kia in °F. These only change what is shown and typed.
+const isC = () => getSet().units === "C";
+const tempUnit = () => (isC() ? "°C" : "°F");
+const toUnit = (f) => Math.round(isC() ? (f - 32) / 1.8 : f);
+const fromUnit = (v) => Math.round(isC() ? v * 1.8 + 32 : v);
+const tempText = (f) => toUnit(f) + tempUnit();
+// A °F range as whole degrees in the chosen unit, never wider than the original.
+const unitRange = (lo, hi) => (isC() ? [Math.ceil((lo - 32) / 1.8), Math.floor((hi - 32) / 1.8)] : [lo, hi]);
 // Same shape the screens already use: numbers as text, switches as "on"/"off".
 const AUTO = {
   heatTemp: "input_number.heatTemp", coolTemp: "input_number.coolTemp", edge: "input_number.edge", run: "input_number.run", lead: "input_number.lead",
@@ -137,7 +145,7 @@ function tiresText(d) {
 function climateText(d) {
   if (d.climate === "off" || !d.climate) return "Off";
   const t = num(d.ctemp);
-  return "On" + (t !== null ? " · " + Math.round(t) + "°" : "");
+  return "On" + (t !== null ? " · " + toUnit(t) + "°" : "");
 }
 function summary(d) {
   if (d.empty) return "No data: " + d.error;
@@ -1529,6 +1537,21 @@ function drivePlan(when, drive, run, now) {
   const base = run || 10;
   return { leaveIn: leaveIn, due: leaveIn <= Math.max(base, DRIVE_WINDOW_MIN) && leaveIn >= -DRIVE_LATE_MIN, run: Math.min(30, Math.max(base, Math.ceil(leaveIn))) };
 }
+// The suggested preheat window: from when an automation may start the car until it is time to leave.
+function preheatWindow(when, drive, run) {
+  const leave = new Date(when.getTime() - drive * 60000);
+  return { from: new Date(leave.getTime() - Math.max(run || 10, DRIVE_WINDOW_MIN) * 60000), leave: leave };
+}
+const clock = (t) => (t.getHours() % 12 || 12) + ":" + String(t.getMinutes()).padStart(2, "0") + (t.getHours() >= 12 ? " PM" : " AM");
+// Last drive time from Shortcuts for each event, by event key, for the Schedules screen. Holds minutes only, no addresses.
+const savedDrives = () => { try { return JSON.parse(kcGet("niro_drives") || "{}"); } catch (e) { return {}; } };
+function saveDrive(key, drive) {
+  const o = savedDrives(), keep = {};
+  delete o[key];
+  Object.keys(o).slice(-9).forEach((k) => { keep[k] = o[k]; });
+  keep[key] = drive;
+  kset("niro_drives", JSON.stringify(keep));
+}
 // Events already preheated: the last few keys, separated by commas.
 const doneEvents = () => kcGet("niro_last_event").split(",").filter(Boolean);
 const markDone = (key) => kset("niro_last_event", doneEvents().filter((k) => k !== key).concat(key).slice(-5).join(","));
@@ -1648,8 +1671,8 @@ async function tableApp() {
   };
   const startClimate = async (temp, label, skipAsk, mode) => {
     if (mode) climModeSet(mode);
-    if (!skipAsk && !(await confirm("Start climate at " + temp + "°F?", "This runs climate from the high-voltage battery for " + RUN() + " minutes." + WAKE, "Start", false))) return;
-    await runKia("Starting climate at " + temp + "°F", label, (cb) => kiaAction("rems/start", "POST", kiaClimateBody(temp, RUN()), cb), () => d.climate && d.climate !== "off");
+    if (!skipAsk && !(await confirm("Start climate at " + tempText(temp) + "?", "This runs climate from the high-voltage battery for " + RUN() + " minutes." + WAKE, "Start", false))) return;
+    await runKia("Starting climate at " + tempText(temp), label, (cb) => kiaAction("rems/start", "POST", kiaClimateBody(temp, RUN()), cb), () => d.climate && d.climate !== "off");
   };
   const RUN = () => getSet().run || 10;
   const doKia = async (name, q, title, msg, ask) => {
@@ -1659,7 +1682,7 @@ async function tableApp() {
       let info = null;
       const res = await autoClimate(q && q.mode || "auto", (sec) => setStatus("⏳ " + title + "… waiting for the car (" + sec + " s)"), null).then((r) => { info = r; return r.result; });
       if (res === "failed") { setStatus("✕ Kia reported that the car did not start."); return; }
-      setStatus("✓ Started " + info.mode + " at " + info.temp + "°F" + (info.outside !== null ? " (" + Math.round(info.outside) + "°F outside). Updating…" : ". Updating…"));
+      setStatus("✓ Started " + info.mode + " at " + tempText(info.temp) + (info.outside !== null ? " (" + tempText(info.outside) + " outside). Updating…" : ". Updating…"));
       await sleep(4000); await refresh();
       setStatus("✓ Done: " + title + " (" + info.mode + ")"); await sleep(6000); if (/^✓ Done/.test(status)) { status = ""; build(); }
     } catch (e) { await fail(e); }
@@ -1680,16 +1703,19 @@ async function tableApp() {
     const i = await a.presentSheet();
     return i >= 0 && i < options.length ? i : -1;
   };
-  // Confirm a temperature in a popup (also the confirmation for the start). Returns the number, or null if cancelled.
+  // Confirm a temperature in a popup (also the confirmation for the start). Returns it in °F, or null if cancelled.
   const askTemp = async (title, msg, val, okLabel) => {
     const a = new Alert();
     a.title = title; a.message = msg || "";
-    a.addTextField("62 to 82 °F", String(val));
+    const lim = unitRange(62, 82), was = String(toUnit(val));
+    a.addTextField(lim[0] + " to " + lim[1] + " " + tempUnit(), was);
     a.addAction(okLabel || "Start"); a.addCancelAction("Cancel");
     if ((await a.presentAlert()) !== 0) return null;
-    const t = parseInt(a.textFieldValue(0).trim(), 10);
-    if (!(t >= 62 && t <= 82)) { await fail(new Error("Temperature must be 62 to 82")); return null; }
-    return t;
+    const typed = a.textFieldValue(0).trim();
+    if (typed === was) return val; // unchanged, so no rounding through °C
+    const t = isC() ? parseFloat(typed.replace(",", ".")) : parseInt(typed, 10);
+    if (!(t >= lim[0] && t <= lim[1])) { await fail(new Error("Temperature must be " + lim[0] + " to " + lim[1] + " " + tempUnit())); return null; }
+    return fromUnit(t);
   };
   const ACC = [["hDef", "Heat: defrost"], ["hRear", "Heat: rear defrost"], ["hAcc", "Heat: accessories"], ["hDrv", "Heat: driver seat"], ["hPas", "Heat: passenger seat"], ["cDrv", "Cool: driver seat"], ["cPas", "Cool: passenger seat"]];
   const accSummary = () => { const a = autoView(d.auto); if (!a) return ""; const on = ACC.filter((x) => a[x[0]]).length; return on ? on + " on" : "All off"; };
@@ -1905,21 +1931,25 @@ async function tableApp() {
       const r = await askText(label, lo + " to " + hi + (unit || ""), [{ ph: label, val: a[k] }]);
       if (r) { await autoSet(k, r[0]); await refresh(); }
     };
-    const as = (k, label, unit, lo, hi, show) => stepper(label, show ? show(a[k]) : a[k], unit, 1, lo, hi, async (v) => {
-      const nv = show ? v - 59 : v;
-      d.auto = Object.assign({}, d.auto); d.auto[k] = String(nv);
-      setStatus("⏳ Saving " + label + ": " + v + unit + "…");
-      try { await autoSet(k, String(nv)); setStatus("✓ " + label + " set to " + v + unit); }
+    const save = async (k, label, stored, shown) => {
+      d.auto = Object.assign({}, d.auto); d.auto[k] = String(stored);
+      setStatus("⏳ Saving " + label + ": " + shown + "…");
+      try { await autoSet(k, String(stored)); setStatus("✓ " + label + " set to " + shown); }
       catch (e) { await fail(e); }
-    });
-    as("heatTemp", "Heat temperature", "°F", 62, 82);
-    as("coolTemp", "Cool temperature", "°F", 62, 82);
-    as("edge", "Heat below about (outside)", "°F", 49, 69, (v) => Math.round(59 + v));
-    as("run", "Run time", " min", 1, 30);
+    };
+    // lo and hi are in °F. base is added to the saved number (the heat threshold is saved as an offset from 59).
+    const at = (k, label, lo, hi, base) => {
+      const lim = unitRange(lo, hi), b = base || 0;
+      stepper(label, toUnit(b + a[k]), tempUnit(), 1, lim[0], lim[1], (v) => save(k, label, fromUnit(v) - b, v + tempUnit()));
+    };
+    at("heatTemp", "Heat temperature", 62, 82);
+    at("coolTemp", "Cool temperature", 62, 82);
+    at("edge", "Heat below about (outside)", 49, 69, 59);
+    stepper("Run time", a.run, " min", 1, 1, 30, (v) => save("run", "Run time", v, v + " min"));
     btn("Skip when mild: " + (a.mild ? "On" : "Off"), "Automations and calendar preheat don't start the car when it's mild outside. Start auto here always runs.", a.mild ? col(P.green) : null, () => flip("mild", "Skip when mild"));
     if (a.mild) {
-      as("mildLo", "Skip from (outside)", "°F", 30, Math.min(85, a.mildHi));
-      as("mildHi", "Skip up to (outside)", "°F", Math.max(30, a.mildLo), 95);
+      at("mildLo", "Skip from (outside)", 30, Math.min(85, a.mildHi));
+      at("mildHi", "Skip up to (outside)", Math.max(30, a.mildLo), 95);
     }
   };
   // Opens Maps at the car's last reported spot (from Kia's own data).
@@ -1991,16 +2021,20 @@ async function tableApp() {
     sw("calOn", "Calendar preheat", "Starts auto climate before events that have an address");
     const a = autoView(d.auto);
     if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); });
+    btn("Open Shortcuts", "Set up or run your preheat shortcut and automations", col(P.cyan), () => Safari.open("shortcuts://"));
     head("Next 3 days", "Tap an event for directions in Apple Maps. Tap Preheat or Skipped to switch it.");
     if (eventsErr) { const r = new UITableRow(); r.height = 70; const c = r.addText("Could not load events", eventsErr); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = col(P.amber); c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim); add(r); }
     else if (events === null) { const r = new UITableRow(); r.height = 44; const c = r.addText("Loading events…"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
     else if (!events.length) { const r = new UITableRow(); r.height = 44; const c = r.addText("No events in the next 3 days"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
     else {
-      const sk = skipList();
+      const sk = skipList(), drives = savedDrives(), nowT = new Date();
       events.forEach((e) => {
-        const r = new UITableRow(); r.height = 62;
         const skipped = e.key && sk.indexOf(e.key) >= 0;
-        const sub = timeText(e) + (e.real ? " · " + e.loc.split(",")[0].slice(0, 34) : (e.allDay ? "" : " · no address"));
+        const drive = e.real && !skipped && e.when > nowT ? drives[e.key] : undefined;
+        const w = drive === undefined ? null : preheatWindow(e.when, drive, RUN());
+        const r = new UITableRow(); r.height = w ? 78 : 62;
+        const sub = timeText(e) + (e.real ? " · " + e.loc.split(",")[0].slice(0, 34) : (e.allDay ? "" : " · no address")) +
+          (w ? "\n" + drive + " min drive · preheat " + clock(w.from) + " to " + clock(w.leave) : "");
         const t = r.addText(e.title, sub); t.titleFont = Font.semiboldSystemFont(15); t.titleColor = e.real && !skipped ? col(P.text) : col(P.dim); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 72;
         const v = e.real ? r.addButton(skipped ? "Skipped" : "Preheat") : r.addText("No preheat"); v.titleFont = Font.semiboldSystemFont(13); v.titleColor = !e.real ? col(P.dim) : skipped ? col(P.amber) : col(P.green); v.rightAligned(); v.widthWeight = 28;
         if (e.real) {
@@ -2056,6 +2090,10 @@ async function tableApp() {
     btn("Widget theme: " + themePref(), "This screen follows your iPhone. Widgets use this setting.", null, async () => {
       const i = await choose("Theme", "", ["Auto", "Light", "Dark"]);
       if (i >= 0) { Keychain.set(KEY_THEME, ["auto", "light", "dark"][i]); setStatus("Widget theme saved. Widgets update the next time iOS redraws them."); }
+    });
+    btn("Temperature: " + tempUnit(), "Used in this app, the widgets and notifications", null, async () => {
+      const i = await choose("Temperature", "", ["Fahrenheit (°F)", "Celsius (°C)"]);
+      if (i >= 0) { const s = getSet(); s.units = i === 1 ? "C" : "F"; putSet(s); setStatus("✓ Temperature: " + tempUnit()); }
     });
     head("Kia Connect");
     btn("Refresh", "Reads Kia's saved data. Does not wake the car.", null, refresh);
@@ -2144,8 +2182,8 @@ async function headless(act, extra) {
     }
     if (act === "climate" || act === "autoclimate" || act === "heat" || act === "cool") {
       const r = await autoClimate(act === "heat" || act === "cool" ? act : "auto", null, null, null, act === "autoclimate");
-      if (r.result === "mild") { await out("Skipped climate. It's " + Math.round(r.outside) + "°F outside."); return; }
-      await out(r.result === "done" ? "Started " + r.mode + " at " + r.temp + "°F ✓" : r.result === "failed" ? "Kia says the car did not start climate." : "Climate sent (" + r.mode + "). No answer from the car yet.");
+      if (r.result === "mild") { await out("Skipped climate. It's " + tempText(r.outside) + " outside."); return; }
+      await out(r.result === "done" ? "Started " + r.mode + " at " + tempText(r.temp) + " ✓" : r.result === "failed" ? "Kia says the car did not start climate." : "Climate sent (" + r.mode + "). No answer from the car yet.");
       return;
     }
     if (act === "calendar") {
@@ -2157,17 +2195,24 @@ async function headless(act, extra) {
         e = await nextEvent(s, lead + 15, now, false);
         if (!e) { await out("No event to preheat for."); return; }
       } else {
-        // Runs several times a day, so no notification unless it is time to preheat.
+        // Runs several times a day, so it notifies only for the first drive time for an event and when it preheats.
         e = await nextEvent(s, DRIVE_LOOKAHEAD_MIN, now, true);
         if (!e) { Script.setShortcutOutput("No event to preheat for."); return; }
-        const plan = drivePlan(e.when, drive, s.run, now);
-        if (!plan.due) { Script.setShortcutOutput(plan.leaveIn > 0 ? "Not yet. Leave for " + e.title + " in about " + Math.round(plan.leaveIn) + " min." : "Too late to preheat for " + e.title + "."); return; }
+        const first = savedDrives()[e.key] === undefined, plan = drivePlan(e.when, drive, s.run, now);
+        saveDrive(e.key, drive);
+        if (!plan.due) {
+          if (plan.leaveIn <= 0) { Script.setShortcutOutput("Too late to preheat for " + e.title + "."); return; }
+          const w = preheatWindow(e.when, drive, s.run);
+          const msg = e.title + " is a " + drive + " min drive. Suggested preheat: " + clock(w.from) + " to " + clock(w.leave) + ", then leave.";
+          if (first) await out(msg); else Script.setShortcutOutput(msg);
+          return;
+        }
         run = plan.run;
       }
       markDone(e.key);
       const r = await autoClimate("auto", null, null, run, true);
-      if (r.result === "mild") { await out("Skipped climate for " + e.title + ". It's " + Math.round(r.outside) + "°F outside."); return; }
-      const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + r.temp + "°F";
+      if (r.result === "mild") { await out("Skipped climate for " + e.title + ". It's " + tempText(r.outside) + " outside."); return; }
+      const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + tempText(r.temp);
       await out(r.result === "done" ? to + " for " + e.title + " ✓" : r.result === "failed" ? "Kia says the car did not start " + doing + " for " + e.title + "." : to + " sent for " + e.title + ". No answer from the car yet.");
       return;
     }
@@ -2177,7 +2222,9 @@ async function headless(act, extra) {
 
 // ---------- Entry point ----------
 const ACTIONS = ["lock", "unlock", "togglelock", "climate", "autoclimate", "heat", "cool", "calendar", "nextaddress", "status"];
-const shortcutAct = String(args.shortcutParameter || (args.queryParameters && args.queryParameters.action) || "").trim().toLowerCase();
+// Older Scriptable versions send the Shortcuts text as one parameter, newer ones (Input Type: Text) as a list of texts.
+const shortcutInput = args.shortcutParameter || (args.plainTexts || []).find((t) => String(t).trim()) || "";
+const shortcutAct = String(shortcutInput || (args.queryParameters && args.queryParameters.action) || "").trim().toLowerCase();
 const calendarWith = shortcutAct.match(/^calendar\s+(.+)$/); // "calendar 25 min"
 if (config.runsInWidget) {
   const d = (kget(KK.user) && kget(KK.pass)) ? await loadDirect() : { empty: true, error: "Open the app to sign in" };
@@ -2186,7 +2233,7 @@ if (config.runsInWidget) {
   if (kget(KK.user)) await loadDirect();
 } else if (calendarWith) {
   await headless("calendar", calendarWith[1]);
-} else if (ACTIONS.indexOf(shortcutAct) >= 0 && (shortcutAct !== "unlock" || args.shortcutParameter)) {
+} else if (ACTIONS.indexOf(shortcutAct) >= 0 && (shortcutAct !== "unlock" || shortcutInput)) {
   await headless(shortcutAct);
 } else {
   const act = String(args.queryParameters && args.queryParameters.action || "").trim().toLowerCase();

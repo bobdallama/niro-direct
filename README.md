@@ -31,29 +31,31 @@ Charge start/stop, lock/unlock (unlock works only inside the app and asks you to
 "Refresh" reads Kia's saved data and does not wake the car. "Refresh from the car" wakes it and uses a little 12V battery, so use it sparingly.
 
 ## Auto climate
-"Auto" checks the outside temperature (free Open-Meteo, location of the car, else your phone) and heats below your threshold, otherwise cools. Set temperatures, run time and the threshold under Climate, Auto settings.
+"Auto" checks the outside temperature (free Open-Meteo, location of the car, else your phone) and heats below your threshold, otherwise cools. Set temperatures, run time and the threshold under Climate, Auto settings. To use °C instead of °F, go to More, Temperature.
 
-Turn on **Skip when mild** there to keep automations from starting the car when the outside temperature is within a range you set (50 to 70°F to begin with). It applies to `autoclimate` and calendar preheat. The Start auto button and the `climate` parameter always run.
+Turn on **Skip when mild** there to keep automations from starting the car when the outside temperature is within a range you set (50 to 70°F to begin with). It applies to `autoclimate` and calendar preheat. The Start auto button and the `climate` command always run.
 
 ## Calendar preheat (needs a Shortcuts automation)
 iOS does not let apps run in the background, so nothing starts the car on its own. To preheat before calendar events that have an address:
-1. Turn on Calendar preheat in Schedules.
+1. Turn on Calendar preheat in Schedules. **Open Shortcuts** on the same screen takes you to the Shortcuts app for the next steps.
 2. Shortcuts, Automation, new Time of Day automation, set about 30 minutes before you usually leave. Add one automation for each departure time.
-3. Action: **Run Script**, choose Niro Direct, parameter `calendar`. Turn off "Ask Before Running."
+3. Action: **Run Script**, choose Niro Direct, text `calendar` (see below). Choose **Run Immediately**, or turn off "Ask Before Running" on older iOS versions.
+
+**Sending text to the script:** tap the arrow on the Run Script action, set **Input Type** to **Text** and type the word. Older Scriptable versions have a **Parameter** field instead. Turn **Show When Run** and **Open When Run** off so it can run in the background, and turn **Allow Long Running** on for anything that starts or locks the car, because Kia can take up to 40 seconds to answer.
 
 The app starts climate when an event with an address begins within your lead time (default 30 min). In Schedules, tap an event for driving directions in Apple Maps, or tap Preheat next to it to skip it. Go to More, Calendars to choose which calendars are used (all are on to begin with). On its own, it uses a fixed lead time, not live drive time. Set the lead time to at least your drive time plus 15 minutes.
 
 ### Optional: use the drive time from Apple Maps
 Instead of a fixed lead time, Shortcuts can look up the drive and the app preheats when it is nearly time to leave. Make a shortcut with these actions:
-1. **Run Script**: Niro Direct, parameter `nextaddress`. This returns the address of your next event in the next 3 hours.
-2. **If** the script result **has any value**, do steps 3 and 4 inside the If.
-3. **Get Travel Time**: driving, from Current Location to the script result.
-4. **Run Script**: Niro Direct, parameter `calendar`, a space, then the Travel Time variable (for example `calendar 25 min`).
+1. **Run Script**: Niro Direct, text `nextaddress`. This returns the address of your next event in the next 3 hours.
+2. **If** the Script Result **has any value**. Put steps 3 and 4 between If and Otherwise. If it shows "File Size", tap that and change the type to Text.
+3. **Get Travel Time**: driving, from Current Location to the Script Result.
+4. **Run Script**: Niro Direct, text `calendar`, a space, then the Travel Time variable (for example `calendar 25 min`).
 
-Then add Time of Day automations that run this shortcut every 15 minutes around the times you usually leave, with "Ask Before Running" off. The app starts climate within about 15 minutes of when you need to leave and does nothing on the other runs. It may run climate longer than your set run time so the car stays warm or cool until you leave (30 minutes at most). The drive is measured from your phone, not the car.
+Then add Time of Day automations that run this shortcut every 15 minutes around the times you usually leave, set to run immediately. The first run for an event sends a notification with the drive time and a suggested preheat window, and Schedules shows them under the event. A Focus such as Do Not Disturb hides the notification unless you allow Scriptable in it. The app then starts climate within about 15 minutes of when you need to leave. It may run climate longer than your set run time so the car stays warm or cool until you leave (30 minutes at most). The drive is measured from your phone, not the car.
 
-## Other Shortcuts parameters
-`lock`, `togglelock` (only locks), `climate`, `autoclimate`, `heat`, `cool`, `status`. A fixed departure time works the same way: a Time of Day automation that runs the script with `autoclimate`.
+## Other Shortcuts commands
+Send any of these as the text: `lock`, `togglelock` (only locks), `climate`, `autoclimate`, `heat`, `cool`, `status`. A fixed departure time works the same way: a Time of Day automation that runs the script with `autoclimate`.
 
 ## Unlocking and Face ID
 Shortcuts and links cannot unlock the car. Unlocking works only inside the app, after a confirmation. The app does not ask for Face ID itself. To require it, use the iPhone's own app lock (iOS 18 or later): touch and hold the Scriptable icon and choose **Require Face ID**. This locks all of Scriptable, so check afterward that your widgets and automations still work.
