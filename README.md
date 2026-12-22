@@ -31,7 +31,16 @@ iOS does not let apps run in the background, so nothing starts the car on its ow
 2. Shortcuts, Automation, new Time of Day automation, set about 30 minutes before you usually leave. Add one automation for each departure time.
 3. Action: **Run Script**, choose Niro Direct, parameter `calendar`. Turn off "Ask Before Running."
 
-The app starts climate when an event with an address begins within your lead time (default 30 min). Tap an event in Schedules to skip it. It uses a fixed lead time, not live drive time. Set the lead time to at least your drive time plus 15 minutes.
+The app starts climate when an event with an address begins within your lead time (default 30 min). Tap an event in Schedules to skip it. On its own, it uses a fixed lead time, not live drive time. Set the lead time to at least your drive time plus 15 minutes.
+
+### Optional: use the drive time from Apple Maps
+Instead of a fixed lead time, Shortcuts can look up the drive and the app preheats when it is nearly time to leave. Make a shortcut with these actions:
+1. **Run Script**: Niro Direct, parameter `nextaddress`. This returns the address of your next event in the next 3 hours.
+2. **If** the script result **has any value**, do steps 3 and 4 inside the If.
+3. **Get Travel Time**: driving, from Current Location to the script result.
+4. **Run Script**: Niro Direct, parameter `calendar`, a space, then the Travel Time variable (for example `calendar 25 min`).
+
+Then add Time of Day automations that run this shortcut every 15 minutes around the times you usually leave, with "Ask Before Running" off. The app starts climate within about 15 minutes of when you need to leave and does nothing on the other runs. It may run climate longer than your set run time so the car stays warm or cool until you leave (30 minutes at most). The drive is measured from your phone, not the car.
 
 ## Other Shortcuts parameters
 `lock`, `unlock`, `togglelock`, `climate`, `autoclimate`, `heat`, `cool`, `status`. A fixed departure time works the same way: a Time of Day automation that runs the script with `autoclimate`.

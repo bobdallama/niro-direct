@@ -1499,6 +1499,37 @@ function calEvent(ev) {
   return { title: String(ev.title || "(no title)"), when: t, allDay: allDay, loc: loc, real: real, key: key };
 }
 
+// ---------- Drive time for calendar preheat ----------
+// Shortcuts gets the drive time from Apple Maps and passes it in, as in "calendar 25 min".
+const DRIVE_LOOKAHEAD_MIN = 180; // how far ahead to look for the next event
+const DRIVE_WINDOW_MIN = 15;     // preheat when it is this close to leaving (matches automations 15 minutes apart)
+const DRIVE_LATE_MIN = 5;        // still preheat if the time to leave passed this recently
+// "25", "25 min", "1 hr 5 min", "1 hour, 5 minutes" or "1:05" to minutes. Null when it is not a time.
+function driveMinutes(text) {
+  const t = String(text || "").trim().toLowerCase();
+  let m = t.match(/^(\d+):(\d\d)(?::\d\d)?$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  if (/^\d+(\.\d+)?$/.test(t)) return Math.ceil(Number(t));
+  const h = t.match(/(\d+(?:\.\d+)?)\s*h/), mi = t.match(/(\d+(?:\.\d+)?)\s*m/), sec = t.match(/(\d+(?:\.\d+)?)\s*s/);
+  if (!h && !mi && !sec) return null;
+  return Math.ceil((h ? Number(h[1]) * 60 : 0) + (mi ? Number(mi[1]) : 0) + (sec ? Number(sec[1]) / 60 : 0));
+}
+// Minutes until it is time to leave, whether to preheat now, and how long to run (30 at most).
+function drivePlan(when, drive, run, now) {
+  const leaveIn = (when.getTime() - now.getTime()) / 60000 - drive;
+  const base = run || 10;
+  return { leaveIn: leaveIn, due: leaveIn <= Math.max(base, DRIVE_WINDOW_MIN) && leaveIn >= -DRIVE_LATE_MIN, run: Math.min(30, Math.max(base, Math.ceil(leaveIn))) };
+}
+// Events already preheated: the last few keys, separated by commas.
+const doneEvents = () => kcGet("niro_last_event").split(",").filter(Boolean);
+const markDone = (key) => kset("niro_last_event", doneEvents().filter((k) => k !== key).concat(key).slice(-5).join(","));
+// The next event with an address that is not skipped and not already preheated.
+async function nextEvent(s, minutes, now, upcomingOnly) {
+  const list = (await CalendarEvent.between(now, new Date(now.getTime() + minutes * 60000))).map((ev) => calEvent(ev)).filter((e) => e.real && !e.allDay && (!upcomingOnly || e.when > now)).sort((a, b) => a.when - b.when);
+  const no = String(s.skipped || "").split(",").filter(Boolean).concat(doneEvents());
+  return list.find((x) => no.indexOf(x.key) < 0);
+}
+
 // ---------- Auto climate, on this iPhone ----------
 // Picks heat or cool from the outside temperature (free Open-Meteo forecast at the car's location), then sends the
 // settings from the Accessories list and the Auto settings. Nothing runs in the background: the app, a widget tap
@@ -1528,8 +1559,9 @@ function climateBodyFor(mode, s) {
   return { body: body, temp: temp };
 }
 // mode: "heat", "cool" or "auto". Returns { result, mode, temp, outside }.
-async function autoClimate(mode, cb, status) {
+async function autoClimate(mode, cb, status, run) {
   const s = getSet();
+  if (run) s.run = run;
   let m = mode, outside = null;
   if (m === "auto") {
     const d0 = status || await kiaStatus();
@@ -2030,12 +2062,21 @@ async function tableApp() {
 
 
 // Runs without opening the table, for Shortcuts, the Action Button, Back Tap and Lock Screen controls.
-// Parameter (Run Script, or ?action= in the link): lock, unlock, togglelock, climate, heat, cool, calendar, status.
-async function headless(act) {
+// Parameter (Run Script, or ?action= in the link): lock, unlock, togglelock, climate, heat, cool, calendar, nextaddress, status.
+// "calendar" can be followed by a drive time. "nextaddress" gives Shortcuts the next event's address to look that up.
+async function headless(act, extra) {
   const out = async (msg) => {
     Script.setShortcutOutput(msg);
     try { const n = new Notification(); n.title = CAR_NAME; n.body = msg; await n.schedule(); } catch (e) {}
   };
+  // Any output here is used as an address, so it stays silent when there is no event or something fails.
+  if (act === "nextaddress") {
+    try {
+      const s = getSet(), e = s.calOn ? await nextEvent(s, DRIVE_LOOKAHEAD_MIN, new Date(), true) : null;
+      if (e) Script.setShortcutOutput(e.loc.replace(/\s*[\r\n]+\s*/g, ", "));
+    } catch (err) { console.log(String(err)); }
+    return;
+  }
   try {
     if (!kget(KK.user) || !kget(KK.pass)) { await out("Open the app once to sign in to Kia."); return; }
     if (act === "status") { const d0 = await kiaStatus(); await out(summary(d0)); return; }
@@ -2054,14 +2095,21 @@ async function headless(act) {
     if (act === "calendar") {
       const s = getSet();
       if (!s.calOn) { await out("Calendar preheat is off in the app (Home, Schedules)."); return; }
-      const now = new Date(), lead = s.lead || 30;
-      const list = (await CalendarEvent.between(now, new Date(now.getTime() + (lead + 15) * 60000))).map((ev) => calEvent(ev)).filter((e) => e.real && !e.allDay).sort((a, b) => a.when - b.when);
-      const skip = String(s.skipped || "").split(",").filter(Boolean);
-      const last = kcGet("niro_last_event");
-      const e = list.find((x) => skip.indexOf(x.key) < 0 && x.key !== last);
-      if (!e) { await out("No event to preheat for."); return; }
-      kset("niro_last_event", e.key);
-      const r = await autoClimate("auto", null, null);
+      const now = new Date(), lead = s.lead || 30, drive = driveMinutes(extra);
+      let run = null, e;
+      if (drive === null) {
+        e = await nextEvent(s, lead + 15, now, false);
+        if (!e) { await out("No event to preheat for."); return; }
+      } else {
+        // Runs several times a day, so no notification unless it is time to preheat.
+        e = await nextEvent(s, DRIVE_LOOKAHEAD_MIN, now, true);
+        if (!e) { Script.setShortcutOutput("No event to preheat for."); return; }
+        const plan = drivePlan(e.when, drive, s.run, now);
+        if (!plan.due) { Script.setShortcutOutput(plan.leaveIn > 0 ? "Not yet. Leave for " + e.title + " in about " + Math.round(plan.leaveIn) + " min." : "Too late to preheat for " + e.title + "."); return; }
+        run = plan.run;
+      }
+      markDone(e.key);
+      const r = await autoClimate("auto", null, null, run);
       await out("Preheat for " + e.title + ": " + (r.result === "failed" ? "the car did not start." : "started " + r.mode + " at " + r.temp + "°F ✓"));
       return;
     }
@@ -2070,13 +2118,16 @@ async function headless(act) {
 }
 
 // ---------- Entry point ----------
-const ACTIONS = ["lock", "unlock", "togglelock", "climate", "autoclimate", "heat", "cool", "calendar", "status"];
-const shortcutAct = String(args.shortcutParameter || (args.queryParameters && args.queryParameters.action) || "").toLowerCase();
+const ACTIONS = ["lock", "unlock", "togglelock", "climate", "autoclimate", "heat", "cool", "calendar", "nextaddress", "status"];
+const shortcutAct = String(args.shortcutParameter || (args.queryParameters && args.queryParameters.action) || "").trim().toLowerCase();
+const calendarWith = shortcutAct.match(/^calendar\s+(.+)$/); // "calendar 25 min"
 if (config.runsInWidget) {
   const d = (kget(KK.user) && kget(KK.pass)) ? await loadDirect() : { empty: true, error: "Open the app to sign in" };
   Script.setWidget(buildWidget(d, config.widgetFamily || "medium"));
 } else if (args.queryParameters && String(args.queryParameters.action) === "refresh") {
   if (kget(KK.user)) await loadDirect();
+} else if (calendarWith) {
+  await headless("calendar", calendarWith[1]);
 } else if (ACTIONS.indexOf(shortcutAct) >= 0) {
   await headless(shortcutAct);
 } else {
