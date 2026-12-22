@@ -6,12 +6,13 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.5-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.5-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Climate presets: save the current temperatures, run time and accessories under a name, then start them from Climate.",
   "Charging history, under Charge: estimates the energy added each month, and the cost once you enter your electricity price. It starts recording now.",
   "Low-rate hours, under Charge: enter your plan's cheaper hours and price. The app warns before you charge at the regular rate, and says whether a full charge fits.",
+  "Find my plan, under Charge, Low-rate hours: fills in the hours and prices for plans from more than 50 US power companies. Compare them with your bill.",
   "Low 12V battery warning: calendar climate tells you ahead of time, and when a start fails, that a weak 12V battery may be the reason.",
   "Trip range check: warns when an event may be too far for the range you have. Needs drive times from the climate shortcut.",
 ];
@@ -40,8 +41,13 @@ const DEFAULTS = {
   price: 0, lowOn: false, lowFrom: 1380, lowTo: 420, lowPrice: 0 // dollars per kWh; low-rate hours in minutes after midnight
 };
 function getSet() {
-  try { if (Keychain.contains(KEY_SET)) return Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))); } catch (e) {}
+  try { if (Keychain.contains(KEY_SET)) return planRates(Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))), new Date()); } catch (e) {}
   return Object.assign({}, DEFAULTS);
+}
+// Fills in the hours and prices of a chosen electricity plan for the month of t, since many plans change by season.
+function planRates(s, t) {
+  const p = s.plan, r = p && p.v && p.v[Number(p.m[t.getMonth()])];
+  return r ? Object.assign({}, s, { lowFrom: r[0] * 60, lowTo: r[1] * 60, lowPrice: r[2] / 100, price: r[3] / 100 }) : s;
 }
 function putSet(o) { try { Keychain.set(KEY_SET, JSON.stringify(o)); } catch (e) {} }
 // Temperatures are saved and sent to Kia in °F. These only change what is shown and typed.
@@ -1991,12 +1997,13 @@ async function tableApp() {
     const put = (o, msg) => { const x = getSet(); Object.assign(x, o); putSet(x); setStatus(msg); };
     foldSection("Low-rate hours", !s.lowOn ? "For plans with cheaper hours. Off." : hrs + (now ? " · low rate now" : ""), s.lowOn && now ? col(P.green) : null);
     setting("Low-rate hours: " + (s.lowOn ? "On" : "Off"), "Warns before charging at the regular rate, and prices your charging history", s.lowOn ? col(P.green) : null, () => put({ lowOn: !s.lowOn }, "✓ Low-rate hours: " + (s.lowOn ? "off" : "on")));
+    setting(s.plan ? "Plan: " + s.plan.n : "Find my plan", s.plan ? s.plan.u + ". Prices from " + s.plan.d + ". Tap to change" : "Fills in the hours and prices for many US power companies", null, findPlan);
     if (s.lowOn) {
       const pick = async (k, title) => {
         const i = await choose(title, "", Array.from({ length: 24 }, (x, h) => minClock(h * 60)));
         if (i < 0) return;
         if (i * 60 === s[k === "lowFrom" ? "lowTo" : "lowFrom"]) { await note("Not saved", "The start and end cannot be the same."); return; }
-        put({ [k]: i * 60 }, "✓ " + title + ": " + minClock(i * 60));
+        put({ [k]: i * 60, plan: null }, "✓ " + title + ": " + minClock(i * 60));
       };
       setting("Starts: " + minClock(s.lowFrom), "Tap to change", null, () => pick("lowFrom", "Low rate starts"));
       setting("Ends: " + minClock(s.lowTo), "Tap to change", null, () => pick("lowTo", "Low rate ends"));
@@ -2010,6 +2017,35 @@ async function tableApp() {
     }
     endFold();
   };
+  // The plan list is a small file in the GitHub repository. The search happens on this iPhone.
+  const findPlan = async () => {
+    const a = new Alert();
+    a.title = "Find my plan"; a.message = "Type part of your power company's name, as on your bill. Leave it empty to see them all.";
+    a.addTextField("Power company", ""); a.addAction("Search"); a.addCancelAction("Cancel");
+    if ((await a.presentAlert()) !== 0) return;
+    const q = a.textFieldValue(0).toLowerCase().replace(/[^a-z0-9 ]/g, "").trim();
+    let list;
+    setStatus("⏳ Getting the plan list…");
+    try { list = JSON.parse(await updateGet("rates.json")).list; if (!Array.isArray(list)) throw new Error("no list"); }
+    catch (e) { setStatus(""); await note("Could not get the plan list", "Check your connection and try again, or enter your hours and prices by hand."); return; }
+    setStatus("");
+    const hit = list.filter((x) => q.split(/\s+/).every((w) => x.u.toLowerCase().replace(/[^a-z0-9 ]/g, "").indexOf(w) >= 0));
+    if (!hit.length) { await note("Not in the list", "The list only has companies with a recent plan that has cheaper hours. You can enter your hours and prices by hand from your bill."); return; }
+    const i = hit.length === 1 ? 0 : await choose("Power company", "", hit.map((x) => x.u));
+    if (i < 0) return;
+    const c = hit[i], j = await choose(c.u, "Choose the plan named on your bill", c.p.map((x) => x.n));
+    if (j < 0) return;
+    const x = c.p[j], pl = { u: c.u, n: x.n, d: monthName(x.d), v: x.v, m: x.m }, r = planRates({ plan: pl }, new Date());
+    const extra = [
+      x.v.length > 1 ? "The hours or prices change by season, and the app follows that." : "",
+      x.we ? "Weekends have different hours, which the app does not follow." : "",
+      x.hi > x.v[Number(x.m[new Date().getMonth()])][3] + 0.5 ? "Some hours cost up to " + x.hi + "¢ at peak. The app does not count that." : "",
+      x.t ? "The price goes up when you use more. This is the lowest step." : ""
+    ].filter(Boolean).join(" ");
+    if (!(await confirm("Use this plan?", x.n + "\n\nLow rate: " + minClock(r.lowFrom) + " to " + minClock(r.lowTo) + ", " + centsText(r.lowPrice) + "\nRegular: " + centsText(r.price) + "\n\nThese prices are from " + pl.d + " and may leave out taxes or fees, so compare them with your bill." + (extra ? "\n\n" + extra : ""), "Use this plan", false))) return;
+    const o = getSet(); o.plan = pl; o.lowOn = true; putSet(o); setStatus("✓ Plan saved");
+  };
+  const monthName = (ym) => ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][Number(ym.slice(5)) - 1] + " " + ym.slice(0, 4);
   const priceRow = (key, label, sub) => {
     const cur = num(getSet()[key]) || 0;
     setting(label + ": " + (cur > 0 ? centsText(cur) + " per kWh" : "not set"), sub, null, async () => {
@@ -2017,7 +2053,7 @@ async function tableApp() {
       if (!r) return;
       const n = parseFloat(r[0].replace(",", ".")), s = getSet();
       if (r[0] !== "" && !(n >= 1 && n <= 200)) { await note("Not saved", "Enter cents per kWh, such as 14 or 5.7."); return; }
-      s[key] = r[0] === "" ? 0 : n / 100; putSet(s); setStatus("✓ " + label + " saved");
+      s[key] = r[0] === "" ? 0 : n / 100; s.plan = null; putSet(s); setStatus("✓ " + label + " saved");
     });
   };
   const centsText = (n) => String(Math.round(n * 10000) / 100) + "¢";
@@ -2546,8 +2582,13 @@ function lowShare(t0, t1, kwh, s) {
 function logCharge(d) { try { const log = readCharges(); if (addReading(log, d, getSet())) writeCharges(log); } catch (e) {} }
 const money = (n) => "$" + n.toFixed(2);
 function homeCost(list, price) {
-  const s = getSet(), lp = s.lowOn && s.lowPrice > 0 ? s.lowPrice : price;
-  return list.filter((c) => !c.fast).reduce((a, c) => { const low = s.lowOn ? Math.min(c.kwh, c.low || 0) : 0; return a + (low * lp + (c.kwh - low) * price) * CHARGE_LOSS; }, 0);
+  const s = getSet();
+  return list.filter((c) => !c.fast).reduce((a, c) => {
+    const r = s.plan ? planRates(s, new Date(c.t1)) : s;
+    if (s.plan) price = r.price;
+    const lp = s.lowOn && r.lowPrice > 0 ? r.lowPrice : price;
+    const low = s.lowOn ? Math.min(c.kwh, c.low || 0) : 0; return a + (low * lp + (c.kwh - low) * price) * CHARGE_LOSS;
+  }, 0);
 }
 // One month's total as text. back is 0 for this month, 1 for last month.
 function monthText(list, back, price, now) {
