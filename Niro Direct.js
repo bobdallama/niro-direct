@@ -26,7 +26,7 @@ const KEY_SET = "niro_settings";
 const DEFAULTS = {
   heatTemp: 72, coolTemp: 70, edge: 0, run: 10, mild: false, mildLo: 50, mildHi: 70, units: "F",
   hDef: true, hRear: true, hAcc: true, hDrv: true, hPas: false, cDrv: false, cPas: false,
-  calOn: false, lead: 30, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64
+  calOn: false, lead: 30, every: 15, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64
 };
 function getSet() {
   try { if (Keychain.contains(KEY_SET)) return Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))); } catch (e) {}
@@ -1519,7 +1519,8 @@ async function calendarEvents(from, to, s) {
 // ---------- Drive time for calendar preheat ----------
 // Shortcuts gets the drive time from Apple Maps and passes it in, as in "calendar 25 min".
 const DRIVE_LOOKAHEAD_MIN = 180; // how far ahead to look for the next event
-const DRIVE_WINDOW_MIN = 15;     // preheat when it is this close to leaving (matches automations 15 minutes apart)
+// Preheat when it is this close to leaving. Matches how far apart the automations are (15 or 30), so one run always lands in it.
+const driveWindow = (s) => Math.max(s.run || 10, s.every === 30 ? 30 : 15);
 const DRIVE_LATE_MIN = 5;        // still preheat if the time to leave passed this recently
 // "25", "25 min", "1 hr 5 min", "1 hour, 5 minutes" or "1:05" to minutes. Null when it is not a time.
 function driveMinutes(text) {
@@ -1532,15 +1533,15 @@ function driveMinutes(text) {
   return Math.ceil((h ? Number(h[1]) * 60 : 0) + (mi ? Number(mi[1]) : 0) + (sec ? Number(sec[1]) / 60 : 0));
 }
 // Minutes until it is time to leave, whether to preheat now, and how long to run (30 at most).
-function drivePlan(when, drive, run, now) {
+function drivePlan(when, drive, s, now) {
   const leaveIn = (when.getTime() - now.getTime()) / 60000 - drive;
-  const base = run || 10;
-  return { leaveIn: leaveIn, due: leaveIn <= Math.max(base, DRIVE_WINDOW_MIN) && leaveIn >= -DRIVE_LATE_MIN, run: Math.min(30, Math.max(base, Math.ceil(leaveIn))) };
+  const base = s.run || 10;
+  return { leaveIn: leaveIn, due: leaveIn <= driveWindow(s) && leaveIn >= -DRIVE_LATE_MIN, run: Math.min(30, Math.max(base, Math.ceil(leaveIn))) };
 }
 // The suggested preheat window: from when an automation may start the car until it is time to leave.
-function preheatWindow(when, drive, run) {
+function preheatWindow(when, drive, s) {
   const leave = new Date(when.getTime() - drive * 60000);
-  return { from: new Date(leave.getTime() - Math.max(run || 10, DRIVE_WINDOW_MIN) * 60000), leave: leave };
+  return { from: new Date(leave.getTime() - driveWindow(s) * 60000), leave: leave };
 }
 const clock = (t) => (t.getHours() % 12 || 12) + ":" + String(t.getMinutes()).padStart(2, "0") + (t.getHours() >= 12 ? " PM" : " AM");
 // Last drive time from Shortcuts for each event, by event key, for the Schedules screen. Holds minutes only, no addresses.
@@ -2021,6 +2022,10 @@ async function tableApp() {
     sw("calOn", "Calendar preheat", "Starts auto climate before events that have an address");
     const a = autoView(d.auto);
     if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); });
+    const ev30 = getSet().every === 30;
+    btn("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time preheat. Match how far apart yours are. Tap to change.", null, () => {
+      const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
+    });
     btn("Open Shortcuts", "Set up or run your preheat shortcut and automations", col(P.cyan), () => Safari.open("shortcuts://"));
     head("Next 3 days", "Tap an event for directions in Apple Maps. Tap Preheat or Skipped to switch it.");
     if (eventsErr) { const r = new UITableRow(); r.height = 70; const c = r.addText("Could not load events", eventsErr); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = col(P.amber); c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim); add(r); }
@@ -2031,7 +2036,7 @@ async function tableApp() {
       events.forEach((e) => {
         const skipped = e.key && sk.indexOf(e.key) >= 0;
         const drive = e.real && !skipped && e.when > nowT ? drives[e.key] : undefined;
-        const w = drive === undefined ? null : preheatWindow(e.when, drive, RUN());
+        const w = drive === undefined ? null : preheatWindow(e.when, drive, getSet());
         const r = new UITableRow(); r.height = w ? 78 : 62;
         const sub = timeText(e) + (e.real ? " · " + e.loc.split(",")[0].slice(0, 34) : (e.allDay ? "" : " · no address")) +
           (w ? "\n" + drive + " min drive · preheat " + clock(w.from) + " to " + clock(w.leave) : "");
@@ -2198,11 +2203,11 @@ async function headless(act, extra) {
         // Runs several times a day, so it notifies only for the first drive time for an event and when it preheats.
         e = await nextEvent(s, DRIVE_LOOKAHEAD_MIN, now, true);
         if (!e) { Script.setShortcutOutput("No event to preheat for."); return; }
-        const first = savedDrives()[e.key] === undefined, plan = drivePlan(e.when, drive, s.run, now);
+        const first = savedDrives()[e.key] === undefined, plan = drivePlan(e.when, drive, s, now);
         saveDrive(e.key, drive);
         if (!plan.due) {
           if (plan.leaveIn <= 0) { Script.setShortcutOutput("Too late to preheat for " + e.title + "."); return; }
-          const w = preheatWindow(e.when, drive, s.run);
+          const w = preheatWindow(e.when, drive, s);
           const msg = e.title + " is a " + drive + " min drive. Suggested preheat: " + clock(w.from) + " to " + clock(w.leave) + ", then leave.";
           if (first) await out(msg); else Script.setShortcutOutput(msg);
           return;
