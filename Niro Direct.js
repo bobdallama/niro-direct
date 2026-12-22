@@ -2104,7 +2104,8 @@ async function tableApp() {
 
 
 // Runs without opening the table, for Shortcuts, the Action Button, Back Tap and Lock Screen controls.
-// Parameter (Run Script, or ?action= in the link): lock, unlock, togglelock, climate, heat, cool, calendar, nextaddress, status.
+// Parameter (Run Script, or ?action= in the link): lock, togglelock, climate, heat, cool, calendar, nextaddress, status.
+// "unlock" is refused, and togglelock only locks. An ?action=unlock link opens the Lock screen, which asks first.
 // "calendar" can be followed by a drive time. "nextaddress" gives Shortcuts the next event's address to look that up.
 async function headless(act, extra) {
   const out = async (msg) => {
@@ -2123,10 +2124,13 @@ async function headless(act, extra) {
     if (!kget(KK.user) || !kget(KK.pass)) { await out("Open the app once to sign in to Kia."); return; }
     if (act === "status") { const d0 = await kiaStatus(); await out(summary(d0)); return; }
     if (act === "lock" || act === "unlock" || act === "togglelock") {
-      let go = act;
-      if (act === "togglelock") { const d1 = await kiaStatus(); go = d1.lock === "locked" ? "unlock" : "lock"; }
-      const r = await kiaAction(go === "lock" ? "rems/door/lock" : "rems/door/unlock", "GET", undefined, null, 40000);
-      await out(r === "done" ? (go === "lock" ? "Locked ✓" : "Unlocked ✓") : r === "failed" ? "Kia says the car did not " + go + "." : (go === "lock" ? "Lock" : "Unlock") + " sent. No answer from the car yet.");
+      // Never unlocks from here: a Shortcut or a link could run without anyone confirming it.
+      if (act === "unlock" || (act === "togglelock" && (await kiaStatus()).lock === "locked")) {
+        await out((act === "unlock" ? "" : "Already locked. ") + "To unlock, open the app and tap Lock.");
+        return;
+      }
+      const r = await kiaAction("rems/door/lock", "GET", undefined, null, 40000);
+      await out(r === "done" ? "Locked ✓" : r === "failed" ? "Kia says the car did not lock." : "Lock sent. No answer from the car yet.");
       return;
     }
     if (act === "climate" || act === "autoclimate" || act === "heat" || act === "cool") {
@@ -2152,7 +2156,8 @@ async function headless(act, extra) {
       }
       markDone(e.key);
       const r = await autoClimate("auto", null, null, run);
-      await out("Preheat for " + e.title + ": " + (r.result === "failed" ? "the car did not start." : "started " + r.mode + " at " + r.temp + "°F ✓"));
+      const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + r.temp + "°F";
+      await out(r.result === "done" ? to + " for " + e.title + " ✓" : r.result === "failed" ? "Kia says the car did not start " + doing + " for " + e.title + "." : to + " sent for " + e.title + ". No answer from the car yet.");
       return;
     }
     await out("Unknown action: " + act);
@@ -2170,12 +2175,12 @@ if (config.runsInWidget) {
   if (kget(KK.user)) await loadDirect();
 } else if (calendarWith) {
   await headless("calendar", calendarWith[1]);
-} else if (ACTIONS.indexOf(shortcutAct) >= 0) {
+} else if (ACTIONS.indexOf(shortcutAct) >= 0 && (shortcutAct !== "unlock" || args.shortcutParameter)) {
   await headless(shortcutAct);
 } else {
-  const act = String(args.queryParameters && args.queryParameters.action || "");
+  const act = String(args.queryParameters && args.queryParameters.action || "").trim().toLowerCase();
   const qtab = String(args.queryParameters && args.queryParameters.tab || "");
-  const map = { charge: "charge", climate: "pre", lock: "lock", sched: "sched" };
+  const map = { charge: "charge", climate: "pre", lock: "lock", unlock: "lock", sched: "sched" };
   if (["charge", "pre", "lock", "sched"].indexOf(qtab) !== -1) START_TAB = qtab;
   else if (map[act]) START_TAB = map[act];
   await tableApp();

@@ -14,11 +14,19 @@ A native iPhone app and home-screen widgets for a Kia Niro EV (built around a 20
 3. Run it. Sign in with the same email and password as the Kia Access app. Kia texts or emails a one-time code; type it in. Your login lives only in your iPhone's Keychain.
 4. Name your car when asked (changeable in More).
 
+## Update
+Scriptable does not replace a script when you import a new one. It adds a copy with a number after the name. To update:
+1. Import the new `Niro Direct.scriptable`.
+2. Delete the old "Niro Direct" and any other numbered copies. Keep only the new one.
+3. Rename the new one to exactly "Niro Direct", because widgets and Shortcuts find it by name. If one stops working, choose Niro Direct in it again.
+
+Your Kia login and settings are kept in the iPhone's Keychain, not in the script, so they stay.
+
 ## Widgets
 Add a Scriptable widget, choose "Niro Direct" as the script. Small, medium and large sizes work. Tapping opens the app.
 
 ## What the app does
-Charge start/stop, lock/unlock (Face ID required on unlock), climate heat/cool/auto, accessories (defrost, heated wheel, etc.), Find my car (opens Maps), car color, light/dark widget theme, and a status view with tires, 12V, doors and cable.
+Charge start/stop, lock/unlock (unlock works only inside the app and asks you to confirm), climate heat/cool/auto, accessories (defrost, heated wheel, etc.), Find my car (opens Maps), car color, light/dark widget theme, and a status view with tires, 12V, doors and cable.
 
 "Refresh" reads Kia's saved data and does not wake the car. "Refresh from the car" wakes it and uses a little 12V battery, so use it sparingly.
 
@@ -43,7 +51,10 @@ Instead of a fixed lead time, Shortcuts can look up the drive and the app prehea
 Then add Time of Day automations that run this shortcut every 15 minutes around the times you usually leave, with "Ask Before Running" off. The app starts climate within about 15 minutes of when you need to leave and does nothing on the other runs. It may run climate longer than your set run time so the car stays warm or cool until you leave (30 minutes at most). The drive is measured from your phone, not the car.
 
 ## Other Shortcuts parameters
-`lock`, `unlock`, `togglelock`, `climate`, `autoclimate`, `heat`, `cool`, `status`. A fixed departure time works the same way: a Time of Day automation that runs the script with `autoclimate`.
+`lock`, `togglelock` (only locks), `climate`, `autoclimate`, `heat`, `cool`, `status`. A fixed departure time works the same way: a Time of Day automation that runs the script with `autoclimate`.
+
+## Unlocking and Face ID
+Shortcuts and links cannot unlock the car. Unlocking works only inside the app, after a confirmation. The app does not ask for Face ID itself. To require it, use the iPhone's own app lock (iOS 18 or later): touch and hold the Scriptable icon and choose **Require Face ID**. This locks all of Scriptable, so check afterward that your widgets and automations still work.
 
 ## Caveats
 - This uses Kia's unofficial app API (the same one Kia's own app uses). Kia can change or block it at any time, and use is at your own risk.
