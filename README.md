@@ -1,10 +1,16 @@
 # Niro Direct for Scriptable
 
-A native iPhone app and home-screen widgets for a Kia Niro EV (built and tested on a 2022 Niro EV). It talks straight to Kia Connect US. No server and no extra accounts.
+A native iPhone app and home-screen widgets for a Kia Niro EV (built around a 2022 Niro EV). It talks straight to Kia Connect US. No server and no extra accounts.
 
 ## Install
 1. Install **Scriptable** from the App Store.
-2. Open `Niro Direct.scriptable` (AirDrop or Files, then Share, then Scriptable). It imports as a script named "Niro Direct". Keep that name, because Shortcuts and widgets refer to it.
+2. Get the script onto your iPhone:
+   - Open this page in Safari and tap `Niro Direct.scriptable`.
+   - Tap the download icon ("Download raw file"). If you don't see it, look in the ⋯ menu.
+   - Open the Files app, go to Downloads, and tap the file. If it doesn't open in Scriptable, press and hold it, tap Share, and pick Scriptable.
+   - Add it, and keep the name "Niro Direct".
+
+   **If that doesn't work:** open `Niro Direct.js` here, copy all of the code, tap + in Scriptable, paste it in, and name the script "Niro Direct".
 3. Run it. Sign in with the same email and password as the Kia Access app. Kia texts or emails a one-time code; type it in. Your login lives only in your iPhone's Keychain.
 4. Name your car when asked (changeable in More).
 
@@ -22,7 +28,7 @@ Charge start/stop, lock/unlock (Face ID required on unlock), climate heat/cool/a
 ## Calendar preheat (needs a Shortcuts automation)
 iOS does not let apps run in the background, so nothing starts the car on its own. To preheat before calendar events that have an address:
 1. Turn on Calendar preheat in Schedules.
-2. Shortcuts, Automation, new Time of Day automation (repeat as needed, for example every 15 minutes on school days).
+2. Shortcuts, Automation, new Time of Day automation, set about 30 minutes before you usually leave. Add one automation for each departure time.
 3. Action: **Run Script**, choose Niro Direct, parameter `calendar`. Turn off "Ask Before Running."
 
 The app starts climate when an event with an address begins within your lead time (default 30 min). Tap an event in Schedules to skip it. It uses a fixed lead time, not live drive time.
