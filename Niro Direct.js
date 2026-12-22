@@ -1518,7 +1518,7 @@ async function calendarEvents(from, to, s) {
 
 // ---------- Drive time for calendar preheat ----------
 // Shortcuts gets the drive time from Apple Maps and passes it in, as in "calendar 25 min".
-const DRIVE_LOOKAHEAD_MIN = 180; // how far ahead to look for the next event
+const DRIVE_LOOKAHEAD_MIN = 360; // how far ahead to look for the next event
 // Preheat when it is this close to leaving. Matches how far apart the automations are (15 or 30), so one run always lands in it.
 const driveWindow = (s) => Math.max(s.run || 10, s.every === 30 ? 30 : 15);
 const DRIVE_LATE_MIN = 5;        // still preheat if the time to leave passed this recently
@@ -1622,7 +1622,7 @@ async function tableApp() {
     CAR_NAME = kcGet(KEY_NAME);
   }
   let d = await loadDirect();
-  let tab = START_TAB || "home", status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", cals = null, calsErr = "";
+  let tab = START_TAB || "home", status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, cals = null, calsErr = "";
   const table = new UITable();
   table.showSeparators = false;
   const sleep = (ms) => new Promise((r) => Timer.schedule(ms, false, r));
@@ -1632,7 +1632,7 @@ async function tableApp() {
   const setStatus = (m) => { status = m; build(); };
   toastRef = (m) => setStatus(m);
 
-  const refresh = async () => { setStatus("Checking the car…"); d = await loadDirect(); status = ""; build(); };
+  const refresh = async () => { setStatus("Checking the car…"); d = await loadDirect(); status = ""; events = null; eventsErr = ""; build(); };
   const confirm = async (title, msg, label, destructive) => {
     const a = new Alert();
     a.title = title; a.message = msg;
@@ -1819,11 +1819,11 @@ async function tableApp() {
     pl.onTap = () => { if (value + step <= hi) apply(value + step); };
     add(r);
   };
-  const act = (kind, color, filled, title, sub, fn, bLabel, bFn, bColor) => {
+  const act = (kind, color, filled, title, sub, fn, bLabel, bFn, bColor, bWeight) => {
     const r = new UITableRow(); r.height = 64;
     const im = r.addImage(tblIcon(kind, color, "", filled)); im.widthWeight = 24; im.centerAligned();
-    const t = r.addText(title, sub || ""); t.widthWeight = bLabel ? 50 : 76;
-    if (bLabel) { const b = r.addButton(bLabel); b.titleColor = col(bColor || color); b.rightAligned(); b.widthWeight = 26; b.onTap = bFn; }
+    const t = r.addText(title, sub || ""); t.widthWeight = bLabel ? 76 - (bWeight || 26) : 76;
+    if (bLabel) { const b = r.addButton(bLabel); b.titleColor = col(bColor || color); b.rightAligned(); b.widthWeight = bWeight || 26; b.onTap = bFn; }
     t.titleFont = Font.semiboldSystemFont(17); t.titleColor = col(P.text); t.subtitleFont = Font.systemFont(13); t.subtitleColor = col(P.dim);
     r.onSelect = fn;
     add(r);
@@ -1843,7 +1843,9 @@ async function tableApp() {
     nav("bolt", chIc.color, chIc.filled, "Charge", chargeText(d), "charge", chOn ? "Stop" : "Start", () => doCmd(chOn ? "chargeStop" : "chargeStart"));
     nav(climLook(d).kind, climLook(d).color, climOn, "Climate", climateText(d), "pre", climOn ? "Stop" : "Start", () => climOn ? doCmd("climateOff") : doKia("auto", { mode: "auto" }, "Start auto climate", "This runs climate from the high-voltage battery.", true));
     nav(locked ? "lock" : "unlock", locked ? P.green : P.red, !locked, "Lock", locked ? "Locked" : "Unlocked", "lock", locked ? "Unlock" : "Lock", () => doCmd(locked ? "unlock" : "lock"));
-    act("cal", P.yellow, false, "Schedules", (d.auto && d.auto.calOn === "on" ? "Calendar preheat on" : d.auto && d.auto.calOn === "off" ? "Calendar preheat off" : "Calendar preheat"), goSched);
+    const calOn = !!d.auto && d.auto.calOn === "on";
+    if (calOn && events === null && !eventsErr && !eventsBusy) loadEvents();
+    act("cal", P.yellow, false, "Schedules", calOn ? nextEventText() : "Calendar preheat off", goSched, calOn ? "On" : "Off", () => flip("calOn", "Calendar preheat"), null, 14);
     head("Car status");
     kv("Tires", tiresText(d), d.tires === "on" ? col(P.red) : null);
     kv("Cable", d.charging === "on" ? "Charging" : d.plug === "on" ? "Plugged in" : "Unplugged", d.charging === "on" ? col(P.cyan) : null);
@@ -1980,12 +1982,29 @@ async function tableApp() {
     const t = e.when, h = t.getHours(), ap = h >= 12 ? "PM" : "AM", h12 = h % 12 === 0 ? 12 : h % 12;
     return DAYN[t.getDay()] + " " + (t.getMonth() + 1) + "/" + t.getDate() + (e.allDay ? " · all day" : " · " + h12 + ":" + z2(t.getMinutes()) + " " + ap);
   };
+  // The Schedules line on Home: the next event that calendar preheat would use. Once Shortcuts has sent a drive time,
+  // it shows when the car can start and when to leave, from the latest one.
+  const nextEventText = () => {
+    if (eventsErr) return "Could not load events";
+    if (events === null) return "Loading events…";
+    const sk = skipList(), now = new Date();
+    const e = events.find((x) => x.real && x.when > now && sk.indexOf(x.key) < 0);
+    if (!e) return "No events to preheat for";
+    const day = e.when.toDateString() === now.toDateString() ? "" : DAYN[e.when.getDay()] + " ";
+    const short = (n) => (e.title.length > n ? e.title.slice(0, n - 1).trim() + "…" : e.title);
+    const drive = savedDrives()[e.key];
+    if (drive === undefined) return short(20) + " · " + day + clock(e.when);
+    const w = preheatWindow(e.when, drive, getSet()), from = clock(w.from), leave = clock(w.leave);
+    return short(30) + "\nPreheat " + (from.slice(-2) === leave.slice(-2) ? from.slice(0, -3) : from) + ", leave " + leave;
+  };
   const loadEvents = async () => {
+    eventsBusy = true;
     try {
       const now = new Date(), end = new Date(now.getTime() + 72 * 3600 * 1000);
       const list = await calendarEvents(now, end, getSet());
       events = list.map((ev) => calEvent(ev)).sort((x, y) => x.when - y.when).slice(0, 25); eventsErr = "";
     } catch (err) { eventsErr = String(err && err.message || err) + " (Allow Calendars for Scriptable in iOS Settings.)"; }
+    eventsBusy = false;
     build();
   };
   const loadCals = async () => {
@@ -2020,12 +2039,6 @@ async function tableApp() {
       r.onSelect = () => flip(k, label); add(r); };
     head("Calendar preheat", "Needs a Shortcuts automation to run it. See the README.");
     sw("calOn", "Calendar preheat", "Starts auto climate before events that have an address");
-    const a = autoView(d.auto);
-    if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); });
-    const ev30 = getSet().every === 30;
-    btn("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time preheat. Match how far apart yours are. Tap to change.", null, () => {
-      const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
-    });
     btn("Open Shortcuts", "Set up or run your preheat shortcut and automations", col(P.cyan), () => Safari.open("shortcuts://"));
     head("Next 3 days", "Tap an event for directions in Apple Maps. Tap Preheat or Skipped to switch it.");
     if (eventsErr) { const r = new UITableRow(); r.height = 70; const c = r.addText("Could not load events", eventsErr); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = col(P.amber); c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim); add(r); }
@@ -2069,7 +2082,7 @@ async function tableApp() {
       r.onSelect = () => {
         const s = getSet(), live = cals.map((x) => x.id), cur = (s.calOff || []).filter((id) => live.indexOf(id) >= 0);
         s.calOff = on ? cur.concat(c.id) : cur.filter((id) => id !== c.id);
-        putSet(s); setStatus("✓ " + c.title + ": " + (on ? "off" : "on"));
+        putSet(s); events = null; setStatus("✓ " + c.title + ": " + (on ? "off" : "on"));
       };
       add(r);
     });
@@ -2118,6 +2131,12 @@ async function tableApp() {
     head("Calendar preheat");
     const offN = (getSet().calOff || []).length;
     btn("Calendars: " + (offN ? offN + " off" : "all on"), "Choose which calendars can start climate", null, () => { tab = "calpick"; cals = null; calsErr = ""; build(); loadCals(); });
+    const a = autoView(d.auto);
+    if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); });
+    const ev30 = getSet().every === 30;
+    btn("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time preheat. Match how far apart yours are. Tap to change.", null, () => {
+      const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
+    });
     head("This car");
     btn("Car name: " + CAR_NAME, "Shown at the top of the app and on the widgets", null, async () => {
       const r = await askText("Car name", "What should the app call your car?", [{ ph: "Name", val: CAR_NAME }]);
