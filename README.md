@@ -25,6 +25,7 @@ Your Kia login and settings are kept in the iPhone's Keychain, not in the script
 ## Versions
 Your version is at the bottom of **More**. If no version shows there, you have 1.0 or older.
 
+- **1.2**: Home shows the outside temperature where the car last was, next to Climate. It is a weather forecast, not a reading from the car.
 - **1.1**: Fixes calendar climate failing with "Kia sent no vehicle data" after Kia's sign-in expires, and tries again on the next run if a start fails. Choose Apple Maps, Google Maps or Waze for event directions and Find my car (More, **Maps app**). Charge limits have − and + buttons, and their bars run from 0 to 100%. The battery and charge limit bars should no longer shrink on some iPhones. The version number shows under More.
 - **1.0**: First numbered version.
 
@@ -37,7 +38,7 @@ Charge start/stop, lock/unlock (unlock works only inside the app and asks you to
 "Refresh" reads Kia's saved data and does not wake the car. "Refresh from the car" wakes it and uses a little 12V battery, so use it sparingly.
 
 ## Auto climate
-"Auto" checks the outside temperature (free Open-Meteo, location of the car, else your phone) and heats below your threshold, otherwise cools. Set temperatures, run time and the threshold under Climate, Auto settings. To use °C instead of °F, go to More, Temperature.
+"Auto" checks the outside temperature (free Open-Meteo, location of the car, else your phone, rounded to about half a mile) and heats below your threshold, otherwise cools. Set temperatures, run time and the threshold under Climate, Auto settings. To use °C instead of °F, go to More, Temperature. Opening the app also asks Open-Meteo for the temperature at the car's last location, to show it on Home.
 
 Turn on **Skip when mild** there to keep automations from starting the car when the outside temperature is within a range you set (50 to 70°F to begin with). It applies to `autoclimate` and calendar climate. The Start auto button and the `climate` command always run.
 

@@ -6,7 +6,7 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.1"; // shown at the bottom of More. Changes are listed in the README.
+const APP_VERSION = "1.2"; // shown at the bottom of More. Changes are listed in the README.
 
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
@@ -1574,10 +1574,11 @@ async function nextEvent(s, minutes, now, upcomingOnly) {
 // Picks heat or cool from the outside temperature (free Open-Meteo forecast at the car's location), then sends the
 // settings from the Accessories list and the Auto settings. Nothing runs in the background: the app, a widget tap
 // or a Shortcuts automation has to start it.
+// Coordinates are rounded to about half a mile before they are sent.
 async function outsideF(d) {
   let lat = d && d.lat, lon = d && d.lon;
   if (typeof lat !== "number" || typeof lon !== "number" || !isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) { const l = await Location.current(); lat = l.latitude; lon = l.longitude; }
-  const r = new Request("https://api.open-meteo.com/v1/forecast?latitude=" + lat.toFixed(3) + "&longitude=" + lon.toFixed(3) + "&current=temperature_2m&temperature_unit=fahrenheit");
+  const r = new Request("https://api.open-meteo.com/v1/forecast?latitude=" + lat.toFixed(2) + "&longitude=" + lon.toFixed(2) + "&current=temperature_2m&temperature_unit=fahrenheit");
   r.timeoutInterval = 15;
   const j = await r.loadJSON();
   const t = j && j.current && j.current.temperature_2m;
@@ -1873,8 +1874,9 @@ async function tableApp() {
     const nav = (kind, color, filled, title, sub, to, bl, bf) => act(kind, color, filled, title, sub, () => { tab = to; build(); }, bl, bf);
     const chOn = d.charging === "on";
     nav("bolt", chIc.color, chIc.filled, "Charge", chargeText(d), "charge", chOn ? "Stop" : "Start", () => doCmd(chOn ? "chargeStop" : "chargeStart"));
-    nav(climLook(d).kind, climLook(d).color, climOn, "Climate", climateText(d), "pre", climOn ? "Stop" : "Start", () => climOn ? doCmd("climateOff") : doKia("auto", { mode: "auto" }, "Start auto climate", "This runs climate from the high-voltage battery.", true));
+    nav(climLook(d).kind, climLook(d).color, climOn, "Climate", climateText(d) + outsideText(), "pre", climOn ? "Stop" : "Start", () => climOn ? doCmd("climateOff") : doKia("auto", { mode: "auto" }, "Start auto climate", "This runs climate from the high-voltage battery.", true));
     nav(locked ? "lock" : "unlock", locked ? P.green : P.red, !locked, "Lock", locked ? "Locked" : "Unlocked", "lock", locked ? "Unlock" : "Lock", () => doCmd(locked ? "unlock" : "lock"));
+    loadOutside();
     const calOn = !!d.auto && d.auto.calOn === "on";
     if (calOn && events === null && !eventsErr && !eventsBusy) loadEvents();
     act("cal", P.yellow, false, "Schedules", calOn ? nextEventText() : "Calendar climate off", goSched, calOn ? "On" : "Off", () => flip("calOn", "Calendar climate"), null, 14);
@@ -2043,6 +2045,18 @@ async function tableApp() {
     const w = preheatWindow(e.when, drive, getSet()), from = clock(w.from), leave = clock(w.leave);
     return short(30) + "\nStart " + (from.slice(-2) === leave.slice(-2) ? from.slice(0, -3) : from) + ", leave " + leave;
   };
+  // Outside temperature where the car last was, for Home. Kia does not send a cabin temperature. Kept for 15 minutes.
+  // Only uses the car's own location, so opening the app never asks for the phone's.
+  let outside = { at: 0, spot: "", f: null };
+  const loadOutside = async () => {
+    const lat = num(d.lat), lon = num(d.lon), spot = lat + "," + lon;
+    if (lat === null || lon === null || (lat === 0 && lon === 0)) { outside = { at: 0, spot: "", f: null }; return; }
+    if (outside.spot === spot && Date.now() - outside.at < 15 * 60000) return;
+    const mine = outside = { at: Date.now(), spot: spot, f: outside.spot === spot ? outside.f : null };
+    try { mine.f = await outsideF({ lat: lat, lon: lon }); } catch (e) { mine.f = null; }
+    if (mine === outside && tab === "home") build();
+  };
+  const outsideText = () => (outside.f === null ? "" : " · " + toUnit(outside.f) + "° outside");
   const loadEvents = async () => {
     eventsBusy = true;
     try {
