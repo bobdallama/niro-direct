@@ -31,7 +31,7 @@ iOS does not let apps run in the background, so nothing starts the car on its ow
 2. Shortcuts, Automation, new Time of Day automation, set about 30 minutes before you usually leave. Add one automation for each departure time.
 3. Action: **Run Script**, choose Niro Direct, parameter `calendar`. Turn off "Ask Before Running."
 
-The app starts climate when an event with an address begins within your lead time (default 30 min). Tap an event in Schedules to skip it. It uses a fixed lead time, not live drive time.
+The app starts climate when an event with an address begins within your lead time (default 30 min). Tap an event in Schedules to skip it. It uses a fixed lead time, not live drive time. Set the lead time to at least your drive time plus 15 minutes.
 
 ## Other Shortcuts parameters
 `lock`, `unlock`, `togglelock`, `climate`, `autoclimate`, `heat`, `cool`, `status`. A fixed departure time works the same way: a Time of Day automation that runs the script with `autoclimate`.
