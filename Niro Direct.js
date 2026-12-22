@@ -1976,6 +1976,15 @@ async function tableApp() {
       at("mildHi", "Skip up to (outside)", Math.max(30, a.mildLo), 95);
     }
   };
+  // Directions to an event. iOS has no default maps app in the US, so the app keeps its own choice.
+  const MAP_APPS = [["apple", "Apple Maps"], ["google", "Google Maps"], ["waze", "Waze"]];
+  const mapApp = () => MAP_APPS.find((m) => m[0] === getSet().maps) || MAP_APPS[0];
+  const directionsUrl = (address) => {
+    const to = encodeURIComponent(oneLine(address)), app = mapApp()[0];
+    if (app === "google") return "https://www.google.com/maps/dir/?api=1&destination=" + to + "&travelmode=driving";
+    if (app === "waze") return "https://waze.com/ul?q=" + to + "&navigate=yes";
+    return "http://maps.apple.com/?daddr=" + to + "&dirflg=d";
+  };
   // Opens Maps at the car's last reported spot (from Kia's own data).
   const findCar = async () => {
     const lat = Number(d.lat), lon = Number(d.lon);
@@ -2068,7 +2077,7 @@ async function tableApp() {
       r.onSelect = () => flip(k, label); add(r); };
     section("Calendar climate", "Needs a Shortcuts automation to run it. See the README.");
     sw("calOn", "Calendar climate", "Starts auto climate before events that have an address");
-    section("Next 3 days", "Tap an event for directions in Apple Maps. Tap Active or Skipped to switch it.");
+    section("Next 3 days", "Tap an event for directions in " + mapApp()[1] + ". Tap Active or Skipped to switch it.");
     if (eventsErr) { const r = new UITableRow(); r.height = 70; const c = r.addText("Could not load events", eventsErr); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = col(P.amber); c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim); add(r); }
     else if (events === null) { const r = new UITableRow(); r.height = 44; const c = r.addText("Loading events…"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
     else if (!events.length) { const r = new UITableRow(); r.height = 44; const c = r.addText("No events in the next 3 days"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
@@ -2086,7 +2095,7 @@ async function tableApp() {
         const v = e.real ? r.addButton(skipped ? "🟠 " + bold("Skipped") : "🟢 " + bold("Active")) : r.addText("Inactive"); v.titleFont = Font.semiboldSystemFont(13); v.titleColor = !e.real ? col(P.dim) : skipped ? col(P.amber) : col(P.green); v.rightAligned(); v.widthWeight = 34;
         if (e.real) {
           v.onTap = () => toggleEvent(e);
-          r.onSelect = () => Safari.open("http://maps.apple.com/?daddr=" + encodeURIComponent(oneLine(e.loc)) + "&dirflg=d");
+          r.onSelect = () => Safari.open(directionsUrl(e.loc));
         }
         add(r);
       });
@@ -2171,6 +2180,10 @@ async function tableApp() {
     setting("Calendars: " + (offN ? offN + " off" : "all on"), "Choose which calendars can start climate", null, () => { tab = "calpick"; cals = null; calsErr = ""; build(); loadCals(); });
     const a = autoView(d.auto);
     if (a) stepper("Start before the event", a.lead, " min", 5, 10, 90, async (v) => { d.auto = Object.assign({}, d.auto); d.auto.lead = String(v); await autoSet("lead", String(v)); setStatus("✓ Lead time: " + v + " min"); }, "", true);
+    setting("Directions app: " + mapApp()[1], "Opens when you tap an event in Schedules", null, async () => {
+      const i = await choose("Directions app", "Pick one that is installed on this iPhone.", MAP_APPS.map((m) => m[1]));
+      if (i >= 0) { const s = getSet(); s.maps = MAP_APPS[i][0]; putSet(s); setStatus("✓ Directions app: " + mapApp()[1]); }
+    });
     const ev30 = getSet().every === 30;
     setting("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time starts. Match how far apart yours are. Tap to change.", null, () => {
       const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
