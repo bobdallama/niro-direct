@@ -113,3 +113,6 @@ Shortcuts and links cannot unlock the car. Unlocking works only inside the app, 
 - Seat heating and some accessory fields are untested; if climate starts without them, turn the accessory off.
 - Commands take 10 to 30 seconds because the car has to wake.
 - The car picture is a 2019 to 2022 style Niro EV.
+
+## Donate
+If you'd like to donate, here's my [Ko-fi page](https://ko-fi.com/bobdallama). Please don't feel you have to. The apps are free, and every feature works the same either way.
