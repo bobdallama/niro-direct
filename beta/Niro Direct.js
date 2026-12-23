@@ -6,14 +6,10 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.6-beta.4"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.7-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
-  "Setup guide, under More: the steps for widgets, calendar climate, walk-away lock and Face ID in one place. It opens by itself after you first sign in.",
-  "Importing the script again no longer leaves you with two to sort out. Open the new copy, and it offers to replace the old one.",
-  "Home: pills with nothing to report fade into the background, so the ones that matter stand out.",
-  "Lock Screen circle: a thicker ring the size of Apple's battery circles, with the car from the logo. A bolt in the ring means it is charging. The percent is no longer in it. If a Lock Screen widget still looks old after an update, remove it and add it again.",
-  "The charging time left now comes from the car, so it is right on a fast charger too. Fast charges are no longer counted as home charging. It also shows the charging level, 1, 2 or 3.",
+  "Charging notification, under More, Charging: tells you when charging should be about done, going by the car's own estimate. Choose fast charging only, or all charging. Off until you turn it on.",
 ];
 
 // ---------- Settings you may edit ----------
@@ -39,7 +35,7 @@ const DEFAULTS = {
   heatTemp: 72, coolTemp: 70, edge: 0, run: 10, mild: false, mildLo: 50, mildHi: 70, units: "F",
   hDef: true, hRear: true, hAcc: true, hDrv: true, hPas: false, cDrv: false, cPas: false,
   calOn: false, lead: 30, every: 15, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64,
-  price: 0, lowOn: false, lowFrom: 1380, lowTo: 420, lowPrice: 0 // dollars per kWh; low-rate hours in minutes after midnight
+  price: 0, lowOn: false, lowFrom: 1380, lowTo: 420, lowPrice: 0, chargeNote: "off" // dollars per kWh; low-rate hours in minutes after midnight
 };
 function getSet() {
   try { if (Keychain.contains(KEY_SET)) return planRates(Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))), new Date()); } catch (e) {}
@@ -1479,6 +1475,7 @@ async function loadDirect() {
     fm.writeString(cp, JSON.stringify(data));
     logCharge(data);
     logBattery(data);
+    await chargeNotice(data);
     return data;
   } catch (err) {
     if (fm.fileExists(cp)) {
@@ -1778,7 +1775,7 @@ async function tableApp() {
     });
     add(row);
   };
-  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" || tab === "setup" ? "more" : "home"; build(); };
+  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" || tab === "setup" || tab === "whatsnew" ? "more" : "home"; build(); };
   // Scriptable tables can't keep a row in place while scrolling, so each screen also ends with a Back button.
   const bottomBack = () => {
     const r = new UITableRow(); r.height = 52;
@@ -2358,6 +2355,27 @@ async function tableApp() {
       add(r);
     });
   };
+  // The same blue button as on the GitHub pages. Only at the bottom of More and What's new, never in anything that pops up by itself.
+  const donateRow = () => {
+    // Drawn on a strip as wide as the other pictures, so iOS doesn't enlarge the button to fill the row.
+    const W = 152, H = 36, k = 2, x = (360 - W) / 2 * k, dc = new DrawContext();
+    dc.size = new Size(360 * k, H * k); dc.opaque = false; dc.respectScreenScale = true;
+    const b = new Path(); b.addRoundedRect(new Rect(x, 0, W * k, H * k), H / 2 * k, H / 2 * k);
+    dc.addPath(b); dc.setFillColor(new Color("#1f6feb")); dc.fillPath();
+    dc.setFont(Font.boldSystemFont(14 * k)); dc.setTextColor(Color.white()); dc.setTextAlignedCenter();
+    dc.drawTextInRect("Buy me a Ko-fi 🙂", new Rect(x, 9.5 * k, W * k, 20 * k));
+    const img = dc.getImage(), r = new UITableRow(); r.height = 56;
+    const c = r.addImage(img); c.centerAligned();
+    r.onSelect = () => Safari.open(DONATE_URL); add(r);
+  };
+  const whatsNewTab = () => {
+    section("What's new in " + verText(APP_VERSION));
+    WHATS_NEW.forEach((x) => {
+      const r = new UITableRow(); r.height = Math.ceil(x.length / 40) * 20 + 18; // a table row doesn't grow with its text, so leave enough room
+      const c = r.addText(x); c.titleFont = Font.systemFont(15); c.titleColor = col(P.text); add(r);
+    });
+    donateRow();
+  };
   // The optional extras in one place. Nothing here is needed to use the app.
   const setupTab = () => {
     section("Setup guide", "You're signed in and ready to go. Everything below is optional, and you can come back here from More.");
@@ -2420,6 +2438,7 @@ async function tableApp() {
         if (!(await confirm("Sign out?", "This deletes your Kia login, the saved car data, the charging history and the battery log from this iPhone.", "Sign out", true))) return;
         [KK.user, KK.pass, KK.rm, KK.sid, KK.vin, KK.vname, KK.dev, KK.cuuid].forEach(kdel);
         try { const fm = FileManager.local(); const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE); if (fm.fileExists(cp)) fm.remove(cp); const lp = chargeLogPath(fm); if (fm.fileExists(lp)) fm.remove(lp); const bp = battLogPath(fm); if (fm.fileExists(bp)) fm.remove(bp); } catch (e) {}
+        dropChargeNotice();
         await note("Signed out", "Open the app again to sign in.");
       });
     };
@@ -2462,6 +2481,15 @@ async function tableApp() {
       if ((await a.presentAlert()) === 0) Safari.open("shortcuts://");
     });
     foldSection("Charging");
+    const cn = getSet().chargeNote, NOTES = [["fast", "Fast charging only"], ["all", "All charging"], ["off", "Off"]];
+    setting("Charging notification: " + (NOTES.find((x) => x[0] === cn) || NOTES[2])[1], "Tells you when charging should be about done", cn === "fast" || cn === "all" ? col(P.green) : null, async () => {
+      const i = await choose("Charging notification", "It uses the car's estimate from the last time the app or a widget read Kia's data. Open the app after you plug in, so it knows. The real time can differ, because charging slows down.", NOTES.map((x) => x[1]));
+      if (i < 0) return;
+      const s = getSet(); s.chargeNote = NOTES[i][0]; putSet(s);
+      if (!d.offline) await chargeNotice(d);
+      const at = Number(kcGet(KEY_NOTE));
+      setStatus("✓ Charging notification: " + NOTES[i][1] + (at ? ". Next at " + clock(new Date(at)) : ""));
+    });
     setting("Home charger: " + (getSet().chargerKw >= 5 ? "Level 2" : "Level 1") + " (" + getSet().chargerKw + " kW)", "Used for the 'time to charge' estimate when the car reports no power", null, async () => {
       const i = await choose("Home charger", "Pick what you charge with at home.", ["Level 1 (about 1.2 kW)", "Level 2 (about 7.2 kW)", "Type my own kW"]);
       if (i < 0) return;
@@ -2481,7 +2509,7 @@ async function tableApp() {
     setting("Setup guide", "Widgets, calendar climate, walk-away lock and Face ID", null, () => { tab = "setup"; build(); });
     if (update) setting("Version " + verText(update.v) + " is available", "Tap to see what's new and install it", col(P.green), checkUpdates);
     else setting("Check for updates", "Gets new versions of this app from GitHub", null, checkUpdates);
-    setting("What's new", "Changes in version " + verText(APP_VERSION), null, () => note("What's new in " + verText(APP_VERSION), WHATS_NEW.map((x) => "• " + x).join("\n\n")));
+    setting("What's new", "Changes in version " + verText(APP_VERSION), null, () => { tab = "whatsnew"; build(); });
     const beta = !!getSet().beta;
     setting("Beta updates: " + (beta ? "On" : "Off"), beta ? "Check for updates also finds test versions" : "Try new features before everyone else", beta ? col(P.green) : null, async () => {
       const save = (on) => { const s = getSet(); s.beta = on; putSet(s); setStatus("✓ Beta updates: " + (on ? "on" : "off")); };
@@ -2501,9 +2529,7 @@ async function tableApp() {
     });
     const vr = new UITableRow(); vr.height = 40;
     const vt = vr.addText("Niro Direct version " + verText(APP_VERSION)); vt.titleFont = Font.systemFont(13); vt.titleColor = col(P.dim); add(vr);
-    const dr = new UITableRow(); dr.height = 34;
-    const dt = dr.addText("Donate"); dt.titleFont = Font.systemFont(13); dt.titleColor = col(P.dim);
-    dr.onSelect = () => Safari.open("https://ko-fi.com/bobdallama"); add(dr);
+    donateRow();
   };
 
   // Scriptable cannot scroll a table. On a new screen, only the short top part is shown for a moment, which makes
@@ -2513,7 +2539,7 @@ async function tableApp() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
     // A new screen starts with its sections closed. The calendar and color lists and the setup guide belong to More, so its open section stays open.
-    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup";
+    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew";
     if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
     folded = false; lined = false;
@@ -2526,8 +2552,8 @@ async function tableApp() {
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
   }
   function buildRest() {
-    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else moreTab(); }
-    else moreTab();
+    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else moreTab(); }
+    else if (tab === "whatsnew") whatsNewTab(); else moreTab();
     if (!d.empty && ["home", "charge", "pre", "lock", "sched"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
     const f = new UITableRow(); f.height = 600; add(f);
@@ -2585,6 +2611,36 @@ function addReading(log, d, s) {
   log.list = log.list.slice(-400);
   return true;
 }
+// ---------- Charging notification ----------
+// iOS delivers it at the time the car expects to finish, even if nothing runs then. Each new reading moves or cancels it.
+const NOTE_ID = "niro-charge-done", KEY_NOTE = "niro_charge_note"; // KEY_NOTE holds the planned time while one is waiting
+function dropChargeNotice() {
+  if (!kcGet(KEY_NOTE)) return;
+  try { Keychain.remove(KEY_NOTE); } catch (e) {}
+  try { Notification.removePending([NOTE_ID]); } catch (e) {}
+}
+async function chargeNotice(d) {
+  try {
+    const mode = getSet().chargeNote, now = Date.now(), due = Number(kcGet(KEY_NOTE)) || 0, lim = limitNow(d), soc = num(d.soc);
+    if (mode !== "fast" && mode !== "all") { dropChargeNotice(); return; }
+    const make = (body) => { const n = new Notification(); n.identifier = NOTE_ID; n.title = CAR_NAME; n.body = body; return n; };
+    if (d.charging === "on") {
+      if (mode === "fast" && !fastNow(d)) { dropChargeNotice(); return; }
+      const end = carMins(d) === null ? NaN : Date.parse(d.updated) + carMins(d) * 60000;
+      if (!(end > now + 60000)) return; // no estimate, or an old report whose time has passed
+      const n = make("Charging should be about done" + (lim !== null ? ", at " + lim + "%" : "") + ".");
+      n.setTriggerDate(new Date(end));
+      await n.schedule(); // the same identifier, so it replaces the one waiting
+      Keychain.set(KEY_NOTE, String(end));
+      return;
+    }
+    if (!due) return;
+    dropChargeNotice();
+    // It finished before the estimate.
+    if (due > now && d.plug === "on" && lim !== null && soc !== null && soc >= lim) await make("Charging is done, at " + soc + "%.").schedule();
+  } catch (e) { console.log("Charging notification: " + String(e)); }
+}
+
 // ---------- Low-rate hours ----------
 // For electricity plans with a cheaper time of day. The same hours every day; the car's own schedule does the waiting.
 const minClock = (m) => clock(new Date(2000, 0, 1, Math.floor(m / 60), m % 60));
@@ -2720,6 +2776,7 @@ const SHORTCUT_TIMER = "https://www.icloud.com/shortcuts/6666ff5a41b94062a133c28
 
 // ---------- App updates ----------
 // Runs when the app opens and when tapped, never from widgets or Shortcuts. Reads this app's public GitHub page and sends nothing about you or the car.
+const DONATE_URL = "https://ko-fi.com/bobdallama";
 const UPDATE_URL = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/";
 // Regular versions are in the main folder and betas in the beta folder. Each has a README with a Versions list.
 const isBeta = (v) => /-beta\./.test(v);
