@@ -6,19 +6,19 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.5.2-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.6-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
-  "Fixes the Climate button on the classic and car widgets, which started climate as soon as you tapped it. Every widget button now opens its screen in the app, and nothing is sent until you choose it there.",
-  "Lock Screen: the circle shows the battery percent, and the rectangle is easier to read and shows problems on their own line.",
-  "Home Screen: the small widget shows your range, and the medium and large ones show low tires, open doors and a low 12V battery in words, plus the charging time left.",
-  "The classic and car widgets use the car color you chose.",
+  "Setup guide, under More: the steps for widgets, calendar climate, walk-away lock and Face ID in one place. It opens by itself after you first sign in.",
+  "Importing the script again no longer leaves you with two to sort out. Open the new copy, and it offers to replace the old one.",
+  "Home: pills with nothing to report fade into the background, so the ones that matter stand out.",
 ];
 
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
 const V12_AMBER = 65;   // below this it reads amber
 const LEAF_EFF = 3.8;   // miles per kWh above which Home shows a leaf
+const QUIET = 0.14;     // how strongly the pills on Home show when they have nothing to report (0 = hidden, 1 = full)
 const REFRESH_MIN = 15; // how often iOS is asked to refresh the widget
 // -------------------------------------------
 
@@ -894,23 +894,23 @@ function stageImage(d, W, H, o) {
     // The order was chosen so that no two lines cross.
     const col_ = [
       { t: hb ? "Hood open" : "Hood closed", c: hb ? P.red : P.dim, bad: hb, f: [0.72, 0.26] },
-      { t: t12, c: c12, bad: c12 !== P.dim, f: [0.62, 0.30], solid: true },
+      { t: t12, c: c12, bad: c12 !== P.dim, f: [0.62, 0.30] },
       { t: trb ? "Trunk open" : "Trunk closed", c: trb ? P.red : P.dim, bad: trb, f: [0.03, 0.30] },
       { t: doors.length ? (doors.length === 1 ? "Door open" : doors.length + " doors open") : "Doors closed", c: doors.length ? P.red : P.dim, bad: doors.length > 0, f: dp },
-      { t: lt, c: lockC, bad: true, f: [0.30, 0.40], solid: true },
+      { t: lt, c: lockC, bad: true, f: [0.30, 0.40] },
       { t: tireBad ? "Low tire" : "Tires OK", c: tireBad ? P.red : P.dim, bad: tireBad, f: tp },
-      { t: st, c: plug ? P.cyan : P.dim, bad: true, f: [0.92, 0.51], solid: true }
+      { t: st, c: plug ? P.cyan : P.dim, bad: plug, f: [0.92, 0.51] }
     ];
     if (swap && o.pills) col_.forEach((it, i) => {
       const y0 = (swap ? 58 : 78) + i * (ph + 4), ym = y0 + ph / 2, w = tw(it.t), x0 = 2 + w;
-      const shown = it.bad || it.solid, fd = shown ? 1 : 0.3;
+      const shown = it.bad, fd = shown ? 1 : QUIET; // nothing to report: barely there
       if (shown) {
         const [tx, ty] = P_(it.f[0], it.f[1]), ex = Math.max(x0 + 2, tx - Math.abs(ty - ym));
         dash(x0, ym, ex, ym, it.c, fd);
         if (Math.abs(ty - ym) > 0.5) dash(ex, ym, tx, ty, it.c, fd);
         dot(tx, ty, it.c, fd);
       }
-      drawPill(2, y0, it.t, it.c, it.solid ? 1 : fd);
+      drawPill(2, y0, it.t, it.c, fd);
     });
   }
   return dc.getImage();
@@ -1300,7 +1300,7 @@ const kiaPrompt = async (title, msg, fields, action) => {
 };
 
 async function kiaSetupCreds() {
-  const r = await kiaPrompt("Kia Connect sign-in", "Use the same email and password as the Kia Access app. They are stored in the iOS Keychain on this iPhone.",
+  const r = await kiaPrompt("Kia Connect sign-in", "Use the same email and password as the Kia Access app. You need a US account with Kia Connect turned on. Kia then sends you a one-time code.\n\nYour login is stored in the iOS Keychain on this iPhone.",
     [{ ph: "Email", val: kget(KK.user) }, { ph: "Password", secure: true }], "Sign in");
   if (!r || !r[0] || !r[1]) return false;
   kset(KK.user, r[0]); kset(KK.pass, r[1]);
@@ -1637,6 +1637,7 @@ async function autoClimate(mode, cb, status, run, skipMild, preset) {
 let START_TAB = "";
 async function tableApp() {
   const note = async (t, m) => { const a = new Alert(); a.title = t; a.message = m; a.addAction("OK"); await a.presentAlert(); };
+  const firstRun = !kget(KK.user) && !kcGet(KEY_NAME); // never set up on this iPhone
   if (!kget(KK.user) || !kget(KK.pass)) { if (!(await kiaSetupCreds())) return; }
   if (!kget(KK.sid)) {
     try { await kiaLogin(true); await kiaVehicle(); } catch (e) { await note("Kia sign-in failed", String(e && e.message || e)); }
@@ -1647,7 +1648,7 @@ async function tableApp() {
     CAR_NAME = kcGet(KEY_NAME);
   }
   let d = await loadDirect();
-  let tab = START_TAB || "home", status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, busy = false, cals = null, calsErr = "";
+  let tab = START_TAB || (firstRun && !d.empty ? "setup" : "home"), status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, busy = false, cals = null, calsErr = "";
   const table = new UITable();
   table.showSeparators = false;
   const sleep = (ms) => new Promise((r) => Timer.schedule(ms, false, r));
@@ -1789,7 +1790,7 @@ async function tableApp() {
     });
     add(row);
   };
-  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" ? "more" : "home"; build(); };
+  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" || tab === "setup" ? "more" : "home"; build(); };
   // Scriptable tables can't keep a row in place while scrolling, so each screen also ends with a Back button.
   const bottomBack = () => {
     const r = new UITableRow(); r.height = 52;
@@ -2369,6 +2370,16 @@ async function tableApp() {
       add(r);
     });
   };
+  // The optional extras in one place. Nothing here is needed to use the app.
+  const setupTab = () => {
+    section("Setup guide", "You're signed in and ready to go. Everything below is optional, and you can come back here from More.");
+    const goMore = (sec) => { openSecs[sec] = true; tab = "more"; build(); };
+    setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
+    setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + "."));
+    setting("Warm or cool the car before events", "Calendar climate is " + (getSet().calOn ? "on" : "off") + ". It needs two shortcuts.", null, () => goMore("Calendar climate"));
+    setting("Lock when you walk away", "Uses a Shortcuts automation", null, () => goMore("Walk-away lock"));
+    setting("Require Face ID", "Uses the iPhone's own app lock", null, () => note("Require Face ID", "Anyone holding your unlocked iPhone can open this app and unlock the car. To prevent that, use the iPhone's own app lock (iOS 18 or later):\n\n1. Go to your Home Screen.\n2. Touch and hold the Scriptable icon.\n3. Tap Require Face ID.\n\nThis locks all of Scriptable. Afterward, check that your widgets and automations still work."));
+  };
   // Looks for a new version once each time the app opens. Says nothing if there is none or GitHub cannot be reached.
   let update = null;
   const quietCheck = async () => {
@@ -2479,6 +2490,7 @@ async function tableApp() {
     });
     if (!d.empty) account();
     if (endFold()) line(); // the rest is always shown
+    setting("Setup guide", "Widgets, calendar climate, walk-away lock and Face ID", null, () => { tab = "setup"; build(); });
     if (update) setting("Version " + verText(update.v) + " is available", "Tap to see what's new and install it", col(P.green), checkUpdates);
     else setting("Check for updates", "Gets new versions of this app from GitHub", null, checkUpdates);
     setting("What's new", "Changes in version " + verText(APP_VERSION), null, () => note("What's new in " + verText(APP_VERSION), WHATS_NEW.map((x) => "• " + x).join("\n\n")));
@@ -2501,6 +2513,9 @@ async function tableApp() {
     });
     const vr = new UITableRow(); vr.height = 40;
     const vt = vr.addText("Niro Direct version " + verText(APP_VERSION)); vt.titleFont = Font.systemFont(13); vt.titleColor = col(P.dim); add(vr);
+    const dr = new UITableRow(); dr.height = 34;
+    const dt = dr.addText("Donate"); dt.titleFont = Font.systemFont(13); dt.titleColor = col(P.dim);
+    dr.onSelect = () => Safari.open("https://ko-fi.com/bobdallama"); add(dr);
   };
 
   // Scriptable cannot scroll a table. On a new screen, only the short top part is shown for a moment, which makes
@@ -2509,8 +2524,8 @@ async function tableApp() {
   function build() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
-    // A new screen starts with its sections closed. The calendar and color lists belong to More, so its open section stays open.
-    const picker = (t) => t === "calpick" || t === "carcolor";
+    // A new screen starts with its sections closed. The calendar and color lists and the setup guide belong to More, so its open section stays open.
+    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup";
     if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
     folded = false; lined = false;
@@ -2523,7 +2538,7 @@ async function tableApp() {
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
   }
   function buildRest() {
-    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else moreTab(); }
+    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else moreTab(); }
     else moreTab();
     if (!d.empty && ["home", "charge", "pre", "lock", "sched"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
@@ -2760,15 +2775,40 @@ async function installUpdate(x) {
   if (got !== v) throw new Error("Version " + verText(v) + " is not ready to download yet. Try again in a few minutes.");
   if (code.indexOf("// Variables used by Scriptable.") !== 0 || !/Script\.complete\(\);\s*$/.test(code)) throw new Error("The download was incomplete. Nothing was changed.");
   try { new (Object.getPrototypeOf(async function () {}).constructor)(code); } catch (e) { throw new Error("The download was damaged. Nothing was changed."); }
+  saveScript(fm, path, old, code, "The new version could not be saved. If the app does not open, import it again from GitHub.");
+}
+// Writes a script file and reads it back. If that fails, the old one is put back (or the new file removed).
+function saveScript(fm, path, old, code, failText) {
   // Scriptable keeps the script's icon and run settings in this line, so keep the ones on this iPhone.
   const line = /^\/\/ icon-color:.*$/m, mine = old.match(line);
   if (mine) code = code.replace(line, () => mine[0]);
   let saved = false;
   try { fm.writeString(path, code); saved = fm.readString(path) === code; } catch (e) {}
   if (!saved) {
-    try { fm.writeString(path, old); } catch (e) {}
-    throw new Error("The new version could not be saved. If the app does not open, import it again from GitHub.");
+    try { if (old) fm.writeString(path, old); else fm.remove(path); } catch (e) {}
+    throw new Error(failText);
   }
+}
+// Importing the script again makes a copy with a number after its name, which widgets and Shortcuts don't use.
+// When that copy is opened, it offers to take the place of "Niro Direct". Returns true if it did.
+async function replaceOld() {
+  if (!/^Niro Direct[ (-]*\d+\)?$/.test(Script.name())) return false;
+  const say = async (t, m, yes) => { const a = new Alert(); a.title = t; a.message = m; if (yes) { a.addAction(yes); a.addCancelAction("Not now"); } else a.addAction("OK"); return (await a.presentAlert()) === 0; };
+  try {
+    const me = module.filename, to = me.replace(/[^/]+$/, "Niro Direct.js");
+    let fm = FileManager.local();
+    if (fm.isFileStoredIniCloud(me)) fm = FileManager.iCloud();
+    const old = fm.fileExists(to) ? fm.readString(to) : "", code = fm.readString(me);
+    if (me === to || !code || (old && old.indexOf("const APP_VERSION = ") < 0)) return false; // not ours to replace
+    const was = (old.match(/^const APP_VERSION = "([^"]+)"/m) || [])[1];
+    if (was && newerVersion(was, APP_VERSION)) return false; // never go back to an older version from here
+    if (!(await say(old ? "Replace the old Niro Direct?" : "Rename this to Niro Direct?", "This copy is named " + Script.name() + ", but widgets and Shortcuts look for Niro Direct." + (old ? " It can take the place of the old one" + (was ? " (version " + verText(was) + ")" : "") + "." : "") + "\n\nYour Kia login and settings stay.", old ? "Replace" : "Rename"))) return false;
+    saveScript(fm, to, old, code, "Nothing was changed.");
+    let gone = true;
+    try { fm.remove(me); } catch (e) { gone = false; }
+    await say("Done", "Go back to your list of scripts and open Niro Direct." + (gone ? "" : " You can delete " + Script.name() + "."));
+    return true;
+  } catch (e) { await say("Could not replace the old copy", String(e && e.message || e)); return false; }
 }
 
 // Runs without opening the table, for Shortcuts, the Action Button, Back Tap and Lock Screen controls.
@@ -2876,6 +2916,6 @@ if (config.runsInWidget) {
   const map = { charge: "charge", climate: "pre", lock: "lock", unlock: "lock", sched: "sched" };
   if (["charge", "pre", "lock", "sched"].indexOf(qtab) !== -1) START_TAB = qtab;
   else if (map[act]) START_TAB = map[act];
-  await tableApp();
+  if (!(await replaceOld())) await tableApp();
 }
 Script.complete();
