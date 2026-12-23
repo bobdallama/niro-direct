@@ -6,21 +6,10 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.5.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
-  "Climate presets: save the current temperatures, run time and accessories under a name, then start them from Climate.",
-  "Charging history, under Charge: estimates the energy added each month, and the cost once you enter your electricity price. It starts recording now.",
-  "Low-rate hours, under Charge: enter your plan's cheaper hours and price. The app warns before you charge at the regular rate, and says whether a full charge fits.",
-  "Find my plan, under Charge, Low-rate hours: fills in the hours and prices for plans from more than 50 US power companies. Compare them with your bill.",
-  "ABRP (A Better Routeplanner) as a maps app, under More: tap an event to plan the drive with charging stops, starting from where you are.",
-  "Battery use, under Charge: charts both batteries, estimates your efficiency and saves the log as a text file. Home shows a leaf when efficiency is above 3.8 mi/kWh.",
-  "Low 12V battery warning: calendar climate tells you ahead of time, and when a start fails, that a weak 12V battery may be the reason.",
-  "Trip range check: warns when an event may be too far for the range you have. Needs drive times from the climate shortcut.",
-  "Get the calendar climate shortcuts from inside the app, under More, Calendar climate, instead of building them by hand.",
-  "Sections on Home, Climate and Schedules open and close when you tap their title.",
-  "The app looks for a new version each time you open it and shows it on Home. Nothing installs until you tap it.",
-  "Beta updates, under More: get test versions inside the app, and go back at any time.",
+  "Safety: climate only starts if Kia lists your car as fully electric. On a hybrid it could run the gas engine, which is dangerous in a closed garage.",
 ];
 
 // ---------- Settings you may edit ----------
@@ -1278,7 +1267,7 @@ function tblIcon(kind, color, label, filled, sub) {
 // ---------- Direct Kia Connect (US) ----------
 // Talks to Kia's owner API the way the Kia app does. Login details and tokens stay in the iOS Keychain.
 const KIA_BASE = "https://api.owners.kia.com/apigw/v1/";
-const KK = { user: "kia_user", pass: "kia_pass", dev: "kia_device", cuuid: "kia_clientuuid", rm: "kia_rmtoken", sid: "kia_sid", vin: "kia_vinkey", vname: "kia_vname" };
+const KK = { user: "kia_user", pass: "kia_pass", dev: "kia_device", cuuid: "kia_clientuuid", rm: "kia_rmtoken", sid: "kia_sid", vin: "kia_vinkey", vname: "kia_vname", electric: "kia_electric" };
 const KIA_CACHE = "kia-direct-cache.json";
 const kget = (k) => (Keychain.contains(k) ? Keychain.get(k) : "");
 const kset = (k, v) => Keychain.set(k, String(v));
@@ -1400,17 +1389,33 @@ async function kiaLogin(interactive) {
 
 async function kiaVehicle() {
   const r = await kiaRaw("ownr/gvl", "GET", undefined, { sid: kget(KK.sid) });
-  if (!kiaOk(r.json)) throw new Error(kiaMsg(r.json));
+  if (!kiaOk(r.json)) { const e = new Error(kiaMsg(r.json)); e.badSession = kiaBadSession(r.json); throw e; }
   const list = (r.json.payload && r.json.payload.vehicleSummary) || [];
   if (!list.length) throw new Error("No vehicles found on this Kia account");
   const v = list.find((x) => Number(x.fuelType) === 4) || list[0];
   kset(KK.vin, v.vehicleKey); kset(KK.vname, v.nickName || v.modelName || "");
+  kset(KK.electric, kiaElectric(v) ? "yes" : "no");
+}
+// Kia lists fully electric cars as fuel type 4. If it gives no fuel type, the model name has to say EV.
+const kiaElectric = (v) => (v.fuelType === undefined || v.fuelType === null || v.fuelType === "" ? /\b(EV|electric)\b/i.test(v.modelName || "") : Number(v.fuelType) === 4);
+// Starting climate on a hybrid could run the gas engine, so it is refused unless Kia lists the car as electric. A "no" is looked up again each time.
+async function kiaNeedElectric() {
+  if (kget(KK.electric) === "yes") return;
+  try { await kiaVehicle(); } catch (e) {
+    if (!e.badSession) throw e;
+    kdel(KK.sid); await kiaLogin(false); await kiaVehicle();
+  }
+  if (kget(KK.electric) === "yes") return;
+  const e = new Error("Climate is turned off for this car, because Kia doesn't list it as fully electric. Starting climate could run a gas engine, which is dangerous in a closed garage.");
+  e.notElectric = true;
+  throw e;
 }
 
 // Authenticated call with one automatic re-login. A body that holds the vehicle key must be a function, because signing in again changes the key.
 async function kiaCall(path, method, body, again) {
   if (!kget(KK.sid)) await kiaLogin(false);
   if (!kget(KK.vin)) await kiaVehicle();
+  if (path === "rems/start") await kiaNeedElectric();
   const r = await kiaRaw(path, method, typeof body === "function" ? body() : body, { sid: kget(KK.sid), vinkey: kget(KK.vin) });
   if (kiaBadSession(r.json) && !again) { kdel(KK.sid); await kiaLogin(false); if (!kget(KK.vin)) await kiaVehicle(); return kiaCall(path, method, body, true); }
   if (!kiaOk(r.json)) throw new Error(kiaMsg(r.json));
@@ -2868,7 +2873,10 @@ async function headless(act, extra) {
       // Marked first so two runs cannot both start the car. Unmarked if the start fails, so the next run tries again.
       markDone(e.key);
       let r;
-      try { r = await autoClimate("auto", null, null, run, true); } catch (err) { unmarkDone(e.key); throw new Error(("could not start climate for " + e.title + ". " + String(err && err.message || err) + " " + v12Warning((savedStatus() || {}).v12)).trim()); }
+      try { r = await autoClimate("auto", null, null, run, true); } catch (err) {
+        unmarkDone(e.key);
+        if (err && err.notElectric) { const s2 = getSet(); s2.calOn = false; putSet(s2); await out(err.message + " Calendar climate is now off."); return; } // told once, not on every run
+        throw new Error(("could not start climate for " + e.title + ". " + String(err && err.message || err) + " " + v12Warning((savedStatus() || {}).v12)).trim()); }
       if (r.result === "failed") unmarkDone(e.key);
       if (r.result === "mild") { await out("Skipped climate for " + e.title + ". It's " + tempText(r.outside) + " outside."); return; }
       const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + tempText(r.temp);

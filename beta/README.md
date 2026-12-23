@@ -2,6 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
+**There is no newer beta right now.** Version 1.5.1, the regular version, has everything from the betas below. If you have a beta, the app offers you 1.5.1.
 
 ## Install
 **If your version has Beta updates under More:** turn it on there, then tap **Install**.
