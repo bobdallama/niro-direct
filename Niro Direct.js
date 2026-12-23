@@ -6,11 +6,27 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.3"; // shown at the bottom of More. Changes are listed in the README.
+const APP_VERSION = "1.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+// Shown by What's new in More. Update it with every version, together with the README.
+const WHATS_NEW = [
+  "Climate presets: save the current temperatures, run time and accessories under a name, then start them from Climate.",
+  "Charging history, under Charge: estimates the energy added each month, and the cost once you enter your electricity price. It starts recording now.",
+  "Low-rate hours, under Charge: enter your plan's cheaper hours and price. The app warns before you charge at the regular rate, and says whether a full charge fits.",
+  "Find my plan, under Charge, Low-rate hours: fills in the hours and prices for plans from more than 50 US power companies. Compare them with your bill.",
+  "ABRP (A Better Routeplanner) as a maps app, under More: tap an event to plan the drive with charging stops, starting from where you are.",
+  "Battery use, under Charge: charts both batteries, estimates your efficiency and saves the log as a text file. Home shows a leaf when efficiency is above 3.8 mi/kWh.",
+  "Low 12V battery warning: calendar climate tells you ahead of time, and when a start fails, that a weak 12V battery may be the reason.",
+  "Trip range check: warns when an event may be too far for the range you have. Needs drive times from the climate shortcut.",
+  "Get the calendar climate shortcuts from inside the app, under More, Calendar climate, instead of building them by hand.",
+  "Sections on Home, Climate and Schedules open and close when you tap their title.",
+  "The app looks for a new version each time you open it and shows it on Home. Nothing installs until you tap it.",
+  "Beta updates, under More: get test versions inside the app, and go back at any time.",
+];
 
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
 const V12_AMBER = 65;   // below this it reads amber
+const LEAF_EFF = 3.8;   // miles per kWh above which Home shows a leaf
 const REFRESH_MIN = 15; // how often iOS is asked to refresh the widget
 // -------------------------------------------
 
@@ -28,11 +44,17 @@ const KEY_SET = "niro_settings";
 const DEFAULTS = {
   heatTemp: 72, coolTemp: 70, edge: 0, run: 10, mild: false, mildLo: 50, mildHi: 70, units: "F",
   hDef: true, hRear: true, hAcc: true, hDrv: true, hPas: false, cDrv: false, cPas: false,
-  calOn: false, lead: 30, every: 15, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64
+  calOn: false, lead: 30, every: 15, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64,
+  price: 0, lowOn: false, lowFrom: 1380, lowTo: 420, lowPrice: 0 // dollars per kWh; low-rate hours in minutes after midnight
 };
 function getSet() {
-  try { if (Keychain.contains(KEY_SET)) return Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))); } catch (e) {}
+  try { if (Keychain.contains(KEY_SET)) return planRates(Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))), new Date()); } catch (e) {}
   return Object.assign({}, DEFAULTS);
+}
+// Fills in the hours and prices of a chosen electricity plan for the month of t, since many plans change by season.
+function planRates(s, t) {
+  const p = s.plan, r = p && p.v && p.v[Number(p.m[t.getMonth()])];
+  return r ? Object.assign({}, s, { lowFrom: r[0] * 60, lowTo: r[1] * 60, lowPrice: r[2] / 100, price: r[3] / 100 }) : s;
 }
 function putSet(o) { try { Keychain.set(KEY_SET, JSON.stringify(o)); } catch (e) {} }
 // Temperatures are saved and sent to Kia in °F. These only change what is shown and typed.
@@ -893,6 +915,16 @@ function stageImage(d, W, H, o) {
     dc.drawTextInRect(o.title, R(2, 2, W * 0.6, 30));
     dc.setFont(Font.mediumSystemFont((o.rs || fs + 1) * k)); dc.setTextColor(col(P.dim));
     dc.drawTextInRect(rt, R(2, 32, sx - 6, 18));
+    if (o.leaf) {
+      // After the range: a small leaf with its vein, then the efficiency.
+      const lx = 14 + rt.length * (o.rs || fs + 1) * 0.54;
+      const lp = new Path(), pt = (x, y) => new Point((lx + x) * k, (34 + y) * k);
+      lp.move(pt(0, 12)); lp.addQuadCurve(pt(13, 0), pt(-1, 0)); lp.addQuadCurve(pt(0, 12), pt(14, 13)); lp.closeSubpath();
+      dc.addPath(lp); dc.setFillColor(col(P.green)); dc.fillPath();
+      const vn = new Path(); vn.move(pt(-1, 14)); vn.addLine(pt(8, 5));
+      dc.addPath(vn); dc.setLineWidth(1.2 * k); dc.setStrokeColor(col(P.green)); dc.strokePath();
+      dc.setTextColor(col(P.green)); dc.drawTextInRect(o.leaf, R(lx + 17, 32, 90, 18));
+    }
     dc.setTextAlignedCenter && dc.setTextAlignedCenter();
   }
   // Pills
@@ -1488,6 +1520,8 @@ async function loadDirect() {
     const data = await kiaStatus();
     data.auto = localAuto();
     fm.writeString(cp, JSON.stringify(data));
+    logCharge(data);
+    logBattery(data);
     return data;
   } catch (err) {
     if (fm.fileExists(cp)) {
@@ -1600,16 +1634,27 @@ function climateBodyFor(mode, s) {
   if (dOn || pOn) rc.heatVentSeat = { driverSeat: seat(dOn, heat ? 1 : 2), passengerSeat: seat(pOn, heat ? 1 : 2) };
   return { body: body, temp: temp };
 }
-// mode: "heat", "cool" or "auto". Returns { result, mode, temp, outside }.
+// What a climate preset keeps, besides its name and mode.
+const PRESET_KEYS = ["heatTemp", "coolTemp", "run", "hDef", "hRear", "hAcc", "hDrv", "hPas", "cDrv", "cPas"];
+const presetList = () => { const p = getSet().presets; return Array.isArray(p) ? p : []; };
+function makePreset(name, mode) { const s = getSet(), o = { name: name, mode: mode }; PRESET_KEYS.forEach((k) => { o[k] = s[k]; }); return o; }
+function presetText(p) {
+  const m = p.mode === "heat" ? "Heat " + tempText(p.heatTemp) : p.mode === "cool" ? "Cool " + tempText(p.coolTemp) : "Auto, " + tempText(p.heatTemp) + " or " + tempText(p.coolTemp);
+  return m + " · " + p.run + " min";
+}
+// mode: "heat", "cool" or "auto". preset, if given, is used in place of the saved settings.
+// Returns { result, mode, temp, outside, v12 }.
 // With skipMild (automations only), result is "mild" and nothing is sent when it is mild outside and that setting is on.
-async function autoClimate(mode, cb, status, run, skipMild) {
+async function autoClimate(mode, cb, status, run, skipMild, preset) {
   const s = getSet();
+  if (preset) PRESET_KEYS.forEach((k) => { if (preset[k] !== undefined) s[k] = preset[k]; });
   if (run) s.run = run;
-  let m = mode, outside = null;
+  let m = mode, outside = null, v12 = null;
   if (m === "auto") {
     // Only the car's location is needed here, for the weather, so a failed status must not stop the start.
     let d0 = status;
     if (!d0) { try { d0 = await kiaStatus(); } catch (e) { d0 = savedStatus(); } }
+    v12 = d0 ? d0.v12 : null;
     outside = await outsideF(d0);
     const o = Math.round(outside);
     if (skipMild && s.mild && o >= s.mildLo && o <= s.mildHi) return { result: "mild", mode: m, temp: null, outside: outside };
@@ -1618,7 +1663,7 @@ async function autoClimate(mode, cb, status, run, skipMild) {
   const cb2 = climateBodyFor(m, s);
   climModeSet(m);
   const res = await kiaAction("rems/start", "POST", cb2.body, cb, 40000);
-  return { result: res, mode: m, temp: cb2.temp, outside: outside };
+  return { result: res, mode: m, temp: cb2.temp, outside: outside, v12: v12 };
 }
 let START_TAB = "";
 async function tableApp() {
@@ -1639,8 +1684,9 @@ async function tableApp() {
   const sleep = (ms) => new Promise((r) => Timer.schedule(ms, false, r));
   const TBG = IS_LIGHT ? "#f2f2f7" : "#1c1c1e";
   const bg = (row) => { row.backgroundColor = col(TBG); return row; };
-  let folded = false; // while true, new rows are left out (closed sections in More)
-  const openSecs = {}; // More sections opened since the app was opened
+  let folded = false; // while true, new rows are left out (closed sections)
+  let lined = false; // true when a screen ends with a closed section, which already has a line under it
+  const openSecs = {}; // sections opened or closed by hand on this screen
   const add = (row) => { row.dismissOnSelect = false; if (!folded) table.addRow(bg(row)); return row; };
   const setStatus = (m) => { status = m; build(); };
   toastRef = (m) => setStatus(m);
@@ -1650,17 +1696,19 @@ async function tableApp() {
     const same = pendLim && pendLim.ac === num(d.limit) && pendLim.dc === num(d.limitDc);
     busy = true; setStatus("Getting Kia's latest data…");
     d = await loadDirect();
-    busy = false; status = ""; events = null; eventsErr = "";
+    busy = false; status = ""; events = null; eventsErr = ""; effKey = "";
     if (same) pendLim = null; // keep limits picked but not saved yet
     build();
     if (tab === "sched") loadEvents();
   };
+  let asking = false; // true while a question is on screen
   const confirm = async (title, msg, label, destructive) => {
     const a = new Alert();
     a.title = title; a.message = msg;
     if (destructive) a.addDestructiveAction(label); else a.addAction(label);
     a.addCancelAction("Cancel");
-    return (await a.presentAlert()) === 0;
+    asking = true;
+    try { return (await a.presentAlert()) === 0; } finally { asking = false; }
   };
   const fail = async (e) => { const a = new Alert(); a.title = "Failed"; a.message = String(e && e.message || e); a.addAction("OK"); await a.presentAlert(); };
   const WAKE = " Kia can take 10 to 30 seconds to act.";
@@ -1676,7 +1724,7 @@ async function tableApp() {
     try {
       setStatus("⏳ " + verb + "…");
       const res = await send((sec) => setStatus("⏳ " + verb + "… waiting for the car (" + sec + " s)"));
-      if (res === "failed") { setStatus("✕ Kia reported that the car did not do it."); return; }
+      if (res === "failed") { setStatus("✕ Kia reported that the car did not do it. " + v12Warning(d.v12)); return; }
       if (res === "timeout") setStatus("The car has not answered yet. Checking what Kia has…");
       else setStatus("✓ The car confirmed. Updating…");
       await sleep(4000); await refresh();
@@ -1686,7 +1734,9 @@ async function tableApp() {
     } catch (e) { await fail(e); }
   };
   const doCmd = async (key) => {
-    const c = COMMANDS[key];
+    let c = COMMANDS[key];
+    const ls = getSet();
+    if (key === "chargeStart" && ls.lowOn && !inLow(new Date(), ls)) c = Object.assign({}, c, { warn: "Your low rate starts at " + minClock(ls.lowFrom) + ", so this costs more now. " + c.warn });
     if (ASK.indexOf(key) >= 0 && !(await confirm(c.label + "?", c.warn + WAKE, c.label, c.destructive))) return;
     const verb = { lock: "Locking", unlock: "Unlocking", chargeStart: "Starting charge", chargeStop: "Stopping charge", climateOff: "Stopping climate" }[key];
     const want = { lock: () => d.lock === "locked", unlock: () => d.lock !== "locked", chargeStart: () => d.charging === "on", chargeStop: () => d.charging !== "on", climateOff: () => !d.climate || d.climate === "off" }[key];
@@ -1703,8 +1753,8 @@ async function tableApp() {
     try {
       setStatus("⏳ " + title + "…");
       let info = null;
-      const res = await autoClimate(q && q.mode || "auto", (sec) => setStatus("⏳ " + title + "… waiting for the car (" + sec + " s)"), null).then((r) => { info = r; return r.result; });
-      if (res === "failed") { setStatus("✕ Kia reported that the car did not start."); return; }
+      const res = await autoClimate(q && q.mode || "auto", (sec) => setStatus("⏳ " + title + "… waiting for the car (" + sec + " s)"), null, null, false, q && q.preset).then((r) => { info = r; return r.result; });
+      if (res === "failed") { setStatus("✕ Kia reported that the car did not start. " + v12Warning(d.v12)); return; }
       setStatus("✓ Started " + info.mode + " at " + tempText(info.temp) + (info.outside !== null ? " (" + tempText(info.outside) + " outside). Updating…" : ". Updating…"));
       await sleep(4000); await refresh();
       setStatus("✓ Done: " + title + " (" + info.mode + ")"); await sleep(6000); if (/^✓ Done/.test(status)) { status = ""; build(); }
@@ -1778,8 +1828,15 @@ async function tableApp() {
     bk.onTap = goBack; add(r);
   };
   const refreshRow = () => {
-    const gap = new UITableRow(); gap.height = 20; add(gap); line();
+    if (!lined) { const gap = new UITableRow(); gap.height = 20; add(gap); line(); }
     btn(busy ? "Refreshing…" : "Refresh", d.offline ? "Could not reach Kia. Showing saved data." : "Gets Kia's saved data. Does not wake the car. Updated " + ago(d.updated, d.fetchedAt) + ".", col(P.cyan), () => { if (!busy) return refresh(); });
+  };
+  // Worked out once per reading, because Home is redrawn often.
+  let effKey = "", effVal = null;
+  const eff = () => {
+    const k = String(d.updated) + d.fetchedAt;
+    if (k !== effKey) { effKey = k; effVal = battEff(readBattery(), getSet().packKwh, Date.now()); }
+    return effVal;
   };
   const heroRows = () => {
     const nm = new UITableRow(); nm.height = 46;
@@ -1808,7 +1865,7 @@ async function tableApp() {
     d.eta = hm(calcMins(d)) || "";
     const hr = new UITableRow(); hr.height = 180;
     const subT = (d.where === "home" ? "At home" : d.where === "not_home" ? "Away" : "Kia") + " · updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "");
-    const ic = hr.addImage(stageImage(d, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: inImg ? CAR_NAME : "", subtitle: subT, pills: isHome }));
+    const ic = hr.addImage(stageImage(d, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: inImg ? CAR_NAME : "", subtitle: subT, pills: isHome, leaf: isHome && eff() && eff().eff > LEAF_EFF ? eff().eff.toFixed(1) + " mi/kWh" : "" }));
     ic.centerAligned();
     add(hr);
     const b = solidBar(d, 340, undefined, inImg ? "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "") : "");
@@ -1836,6 +1893,20 @@ async function tableApp() {
     c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim);
     add(r); line();
   };
+  // A section title that opens and closes the rows under it when tapped. Closed until opened, unless openFirst is set.
+  // note is shown under the title. Everything added after this belongs to it until endFold() or the next foldSection().
+  const foldSection = (t, note, noteColor, openFirst) => {
+    const open = openSecs[t] === undefined ? !!openFirst : openSecs[t];
+    folded = false;
+    const r = new UITableRow(); r.height = note ? 66 : 58;
+    const c = r.addText(t, note || ""); c.titleFont = Font.boldSystemFont(21); c.titleColor = col(P.text); c.widthWeight = 88;
+    c.subtitleFont = Font.systemFont(13); c.subtitleColor = noteColor || col(P.dim);
+    const v = r.addText(open ? "▾" : "▸"); v.titleFont = Font.systemFont(20); v.titleColor = col(P.dim); v.rightAligned(); v.widthWeight = 12;
+    r.onSelect = () => { openSecs[t] = !open; build(); };
+    add(r); line();
+    folded = !open;
+  };
+  const endFold = () => { const open = !folded; folded = false; return open; };
   const line = () => { const r = new UITableRow(); r.height = 1; add(r); r.backgroundColor = col(IS_LIGHT ? "#c6c6c8" : "#48484a"); };
   const setting = (title, sub, color, onTap) => btn(title, sub, color, onTap, true);
   const btn = (title, sub, color, onTap, plain) => {
@@ -1883,17 +1954,23 @@ async function tableApp() {
     const calOn = !!d.auto && d.auto.calOn === "on";
     if (calOn && events === null && !eventsErr && !eventsBusy) loadEvents();
     act("cal", P.yellow, false, "Schedules", calOn ? nextEventText() : "Calendar climate off", goSched, calOn ? "On" : "Off", () => flip("calOn", "Calendar climate"), null, 14);
-    section("Car status");
+    // Under the main buttons, so they do not move when this appears.
+    if (update) btn("Version " + verText(update.v) + " is available", "Tap to see what's new and install it", col(P.green), checkUpdates);
+    const v = num(d.v12), codes = num(d.dtc) || 0;
+    const bad = [d.tires === "on" ? "Tires low" : "", v !== null && v < V12_AMBER ? "12V battery " + Math.round(v) + "%" : "", codes > 0 ? codes + (codes === 1 ? " fault code" : " fault codes") : ""].filter(Boolean);
+    const red = d.tires === "on" || codes > 0 || (v !== null && v < V12_RED);
+    foldSection("Car status", bad.length ? bad.join(" · ") : "No problems reported", bad.length ? col(red ? P.red : P.amber) : null, bad.length > 0); // opens by itself when something is wrong
     kv("Tires", tiresText(d), d.tires === "on" ? col(P.red) : null);
     kv("Cable", d.charging === "on" ? "Charging" : d.plug === "on" ? "Plugged in" : "Unplugged", d.charging === "on" ? col(P.cyan) : null);
-    const v = num(d.v12);
     kv("12V battery", v !== null ? Math.round(v) + "%" : "?", v === null ? null : v < V12_RED ? col(P.red) : v < V12_AMBER ? col(P.amber) : null);
     kv("Fault codes", String(d.dtc));
-    section("Mileage and service");
-    kv("Odometer", num(d.odo) !== null ? Math.round(num(d.odo)).toLocaleString() + " mi" : "?");
-    const sv = num(d.service);
-    if (sv !== null) kv("Next service", sv < 0 ? "Overdue by " + Math.round(-sv).toLocaleString() + " mi" : "In " + Math.round(sv).toLocaleString() + " mi", sv < 0 ? col(P.amber) : null);
-    const gap = new UITableRow(); gap.height = 20; add(gap); line();
+    const odo = num(d.odo) !== null ? Math.round(num(d.odo)).toLocaleString() + " mi" : "?", sv = num(d.service);
+    const svText = sv === null ? "" : (sv < 0 ? "Overdue by " : "In ") + Math.round(Math.abs(sv)).toLocaleString() + " mi", late = sv !== null && sv < 0 ? col(P.amber) : null;
+    foldSection("Mileage and service", odo + (svText ? " · service " + svText.charAt(0).toLowerCase() + svText.slice(1) : ""), late);
+    kv("Odometer", odo);
+    if (svText) kv("Next service", svText, late);
+    if (eff()) kv("Recent efficiency", "About " + eff().eff.toFixed(1) + " mi/kWh", eff().eff > LEAF_EFF ? col(P.green) : null);
+    if (endFold()) line();
     btn("More", "Settings, calendars, Kia account", null, () => { tab = "more"; build(); });
   };
   const chargeTab = () => {
@@ -1937,6 +2014,154 @@ async function tableApp() {
         pendLim = null;
       });
     }
+    lowRate();
+    chargeHistory();
+    batteryUse();
+  };
+  // Time to reach the home limit, and whether that fits in one low-rate period.
+  const lowRate = () => {
+    const s = getSet(), hrs = minClock(s.lowFrom) + " to " + minClock(s.lowTo), now = inLow(new Date(), s);
+    const put = (o, msg) => { const x = getSet(); Object.assign(x, o); putSet(x); setStatus(msg); };
+    foldSection("Low-rate hours", !s.lowOn ? "For plans with cheaper hours. Off." : hrs + (now ? " · low rate now" : ""), s.lowOn && now ? col(P.green) : null);
+    setting("Low-rate hours: " + (s.lowOn ? "On" : "Off"), "Warns before charging at the regular rate, and prices your charging history", s.lowOn ? col(P.green) : null, () => put({ lowOn: !s.lowOn }, "✓ Low-rate hours: " + (s.lowOn ? "off" : "on")));
+    setting(s.plan ? "Plan: " + s.plan.n : "Find my plan", s.plan ? s.plan.u + ". Prices from " + s.plan.d + ". Tap to change" : "Fills in the hours and prices for many US power companies", null, findPlan);
+    if (s.lowOn) {
+      const pick = async (k, title) => {
+        const i = await choose(title, "", Array.from({ length: 24 }, (x, h) => minClock(h * 60)));
+        if (i < 0) return;
+        if (i * 60 === s[k === "lowFrom" ? "lowTo" : "lowFrom"]) { await note("Not saved", "The start and end cannot be the same."); return; }
+        put({ [k]: i * 60, plan: null }, "✓ " + title + ": " + minClock(i * 60));
+      };
+      setting("Starts: " + minClock(s.lowFrom), "Tap to change", null, () => pick("lowFrom", "Low rate starts"));
+      setting("Ends: " + minClock(s.lowTo), "Tap to change", null, () => pick("lowTo", "Low rate ends"));
+      priceRow("lowPrice", "Low-rate price", "Include fuel and other charges per kWh if your bill lists them");
+      const soc = num(d.soc), lim = num(d.limit);
+      if (soc !== null && lim !== null && soc < lim) {
+        const mins = (lim - soc) / 100 * s.packKwh / s.chargerKw * 60, fits = mins <= lowMinutes(s);
+        kv("Charge to " + lim + "%", "About " + (mins < 60 ? Math.ceil(mins / 5) * 5 + " min" : Math.round(mins / 30) / 2 + " hours") + (fits ? ", fits" : ", too long"), fits ? null : col(P.amber));
+      }
+      setting("Make the car wait", "How to charge only in these hours", null, () => note("Make the car wait", "This app cannot hold off charging by itself. Set the same hours in the car, so it waits after you plug in.\n\nOn the car's screen, open EV, then the scheduled charging settings. Set the off-peak hours to " + hrs + ". Menu names vary by model year.\n\nChoosing off-peak only keeps charging inside these hours, but the car may not reach its limit. Prioritizing off-peak can also charge outside them."));
+    }
+    endFold();
+  };
+  // The plan list is a small file in the GitHub repository. The search happens on this iPhone.
+  const findPlan = async () => {
+    const a = new Alert();
+    a.title = "Find my plan"; a.message = "Type part of your power company's name, as on your bill. Leave it empty to see them all.";
+    a.addTextField("Power company", ""); a.addAction("Search"); a.addCancelAction("Cancel");
+    if ((await a.presentAlert()) !== 0) return;
+    const q = a.textFieldValue(0).toLowerCase().replace(/[^a-z0-9 ]/g, "").trim();
+    let list;
+    setStatus("⏳ Getting the plan list…");
+    try { list = JSON.parse(await updateGet("rates.json")).list; if (!Array.isArray(list)) throw new Error("no list"); }
+    catch (e) { setStatus(""); await note("Could not get the plan list", "Check your connection and try again, or enter your hours and prices by hand."); return; }
+    setStatus("");
+    const hit = list.filter((x) => q.split(/\s+/).every((w) => x.u.toLowerCase().replace(/[^a-z0-9 ]/g, "").indexOf(w) >= 0));
+    if (!hit.length) { await note("Not in the list", "The list only has companies with a recent plan that has cheaper hours. You can enter your hours and prices by hand from your bill."); return; }
+    const i = hit.length === 1 ? 0 : await choose("Power company", "", hit.map((x) => x.u));
+    if (i < 0) return;
+    const c = hit[i], j = await choose(c.u, "Choose the plan named on your bill", c.p.map((x) => x.n));
+    if (j < 0) return;
+    const x = c.p[j], pl = { u: c.u, n: x.n, d: monthName(x.d), v: x.v, m: x.m }, r = planRates({ plan: pl }, new Date());
+    const extra = [
+      x.v.length > 1 ? "The hours or prices change by season, and the app follows that." : "",
+      x.we ? "Weekends have different hours, which the app does not follow." : "",
+      x.hi > x.v[Number(x.m[new Date().getMonth()])][3] + 0.5 ? "Some hours cost up to " + x.hi + "¢ at peak. The app does not count that." : "",
+      x.t ? "The price goes up when you use more. This is the lowest step." : ""
+    ].filter(Boolean).join(" ");
+    if (!(await confirm("Use this plan?", x.n + "\n\nLow rate: " + minClock(r.lowFrom) + " to " + minClock(r.lowTo) + ", " + centsText(r.lowPrice) + "\nRegular: " + centsText(r.price) + "\n\nThese prices are from " + pl.d + " and may leave out taxes or fees, so compare them with your bill." + (extra ? "\n\n" + extra : ""), "Use this plan", false))) return;
+    const o = getSet(); o.plan = pl; o.lowOn = true; putSet(o); setStatus("✓ Plan saved");
+  };
+  const monthName = (ym) => ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][Number(ym.slice(5)) - 1] + " " + ym.slice(0, 4);
+  const priceRow = (key, label, sub) => {
+    const cur = num(getSet()[key]) || 0;
+    setting(label + ": " + (cur > 0 ? centsText(cur) + " per kWh" : "not set"), sub, null, async () => {
+      const r = await askText(label, "Cents per kWh, from your power bill. For example 14", [{ ph: "14", val: cur > 0 ? Math.round(cur * 10000) / 100 : "" }]);
+      if (!r) return;
+      const n = parseFloat(r[0].replace(",", ".")), s = getSet();
+      if (r[0] !== "" && !(n >= 1 && n <= 200)) { await note("Not saved", "Enter cents per kWh, such as 14 or 5.7."); return; }
+      s[key] = r[0] === "" ? 0 : n / 100; s.plan = null; putSet(s); setStatus("✓ " + label + " saved");
+    });
+  };
+  const centsText = (n) => String(Math.round(n * 10000) / 100) + "¢";
+  let useDays = 7;
+  const batteryUse = () => {
+    const e = eff(), pack = getSet().packKwh;
+    foldSection("Battery use", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > LEAF_EFF ? col(P.green) : null);
+    if (!folded) {
+      const list = readBattery(), now = Date.now(), from = now - useDays * 86400000, u = battUse(list, pack, from, Infinity);
+      const chart = (title, k, value, color) => {
+        const pts = list.filter((r) => r[0] >= from && r[k] !== null).map((r) => [r[0], r[k]]), lo = Math.min.apply(null, pts.map((q) => q[1]));
+        kv(title, value !== null ? Math.round(value) + "% now" + (pts.length > 1 ? " · low " + Math.round(lo) + "%" : "") : "?");
+        if (pts.length < 2) { kv("", "Needs more readings"); return; }
+        const r = new UITableRow(); r.height = 122;
+        const im = r.addImage(percentChart(pts, from, now, color)); im.widthWeight = 100; im.centerAligned(); add(r);
+      };
+      chart("Main battery", 1, num(d.soc), P.cyan);
+      chart("12V battery", 2, num(d.v12), P.cyan);
+      kv("Driven", Math.round(u.miles) + " mi · about " + Math.max(0, u.kwh).toFixed(1) + " kWh");
+      setting("Showing: last " + useDays + " days", "Tap for " + (useDays === 7 ? 30 : 7) + " days", null, () => { useDays = useDays === 7 ? 30 : 7; build(); });
+      setting("Save as a text file", list.length + (list.length === 1 ? " reading" : " readings") + ". You choose where it goes.", null, async () => {
+        if (!list.length) { await note("Nothing to save yet", "The log starts with the next reading from Kia."); return; }
+        try { const r = await DocumentPicker.exportString(batteryText(list, pack, new Date()), "Niro battery log.txt"); setStatus(r && r.length ? "✓ Battery log saved" : ""); }
+        catch (err) { setStatus("The battery log was not saved."); }
+      });
+      setting("How this works", "What the numbers mean", null, () => note("Battery use", "Each time the app or a widget gets a new reading from Kia, it notes both battery levels, the odometer and the range. Readings only come when the car reports to Kia, so there can be gaps.\n\nEfficiency is miles driven divided by battery used, over about the last 100 miles. It assumes a " + pack + " kWh battery and includes climate and energy lost while parked, so it can be lower than the car's own number. Stretches where the car may have charged are left out.\n\nHome shows a leaf above " + LEAF_EFF + " mi/kWh. The 12V number is a charge level, not volts. Nothing leaves this iPhone unless you save the file."));
+      if (list.length) setting("Clear battery log", "Deletes these readings from this iPhone", col(P.red), async () => {
+        if (!(await confirm("Clear the battery log?", "This cannot be undone.", "Clear", true))) return;
+        writeBattery([]); effKey = ""; setStatus("✓ Battery log cleared");
+      });
+    }
+    lined = !endFold();
+  };
+  const chargeHistory = () => {
+    const list = readCharges().list, now = new Date(), price = num(getSet().price) || 0;
+    foldSection("Charging history", "This month: " + monthText(list, 0, price, now).replace(/^[AN]/, (c) => c.toLowerCase()));
+    kv("This month", monthText(list, 0, price, now));
+    kv("Last month", monthText(list, 1, price, now));
+    list.slice(-5).reverse().forEach((c) => {
+      const t = new Date(c.t1);
+      kv((t.getMonth() + 1) + "/" + t.getDate() + " · " + Math.round(c.from) + " to " + Math.round(c.to) + "%", Math.round(c.kwh) + " kWh" + (c.fast ? " · fast" : price > 0 ? " · " + money(homeCost([c], price)) : ""));
+    });
+    priceRow("price", getSet().lowOn ? "Regular price" : "Electricity price", "For the cost at home. Adds 12% for charging losses.");
+    setting("How this works", "What it counts and what it can miss", null, () => note("Charging history", "The app notes the battery level each time it or a widget reads Kia's data, and counts the rise as charging. These are estimates. Energy used by driving between two readings is not seen, so a charge can come out low.\n\nFast charging is marked and left out of the cost, because its price is different. With low-rate hours on, a charge counts as low rate if it could have fit in those hours. Nothing leaves this iPhone."));
+    if (list.length) setting("Clear history", "Deletes the recorded charges from this iPhone", col(P.red), async () => {
+      if (!(await confirm("Clear charging history?", "This cannot be undone.", "Clear", true))) return;
+      writeCharges({ last: readCharges().last, list: [] }); setStatus("✓ Charging history cleared");
+    });
+    endFold();
+  };
+  const savePresets = (list, msg) => { const s = getSet(); s.presets = list; putSet(s); setStatus(msg); };
+  const newPreset = async () => {
+    const r = await askText("New preset", "Saves the current temperatures, run time and accessories. Change those first if you need to.", [{ ph: "Name, such as Winter" }]);
+    const name = r ? r[0].slice(0, 24) : "";
+    if (!name) return;
+    const list = presetList();
+    if (list.some((p) => p.name.toLowerCase() === name.toLowerCase())) { await note("Name already used", "Pick another name, or update that preset under Edit presets."); return; }
+    const m = await choose(name, "What should it do?", ["Heat", "Cool", "Auto (from the weather)"]);
+    if (m < 0) return;
+    savePresets(list.concat(makePreset(name, ["heat", "cool", "auto"][m])), "✓ Saved " + name);
+  };
+  const editPresets = async () => {
+    const list = presetList(), i = await choose("Edit presets", "", list.map((p) => p.name));
+    if (i < 0) return;
+    const p = list[i], what = await choose(p.name, presetText(p), ["Rename", "Update to the current settings", "Delete"]);
+    if (what === 0) {
+      const r = await askText("Rename", "", [{ ph: "Name", val: p.name }]), name = r ? r[0].slice(0, 24) : "";
+      if (!name) return;
+      if (list.some((x, k) => k !== i && x.name.toLowerCase() === name.toLowerCase())) { await note("Name already used", "Pick another name."); return; }
+      p.name = name; savePresets(list, "✓ Renamed to " + name);
+    } else if (what === 1) { list[i] = makePreset(p.name, p.mode); savePresets(list, "✓ Updated " + p.name); }
+    else if (what === 2) savePresets(list.filter((x, k) => k !== i), "✓ Deleted " + p.name);
+  };
+  const presetRows = () => {
+    const list = presetList();
+    foldSection("Presets", list.length ? "" : "Save a set of climate settings under a name", null, list.length > 0);
+    list.forEach((p) => btn(p.name, presetText(p), p.mode === "heat" ? col(P.amber) : p.mode === "cool" ? col(P.cyan) : null,
+      () => { climModeSet(p.mode); return doKia("auto", { mode: p.mode, preset: p }, "Start " + p.name, presetText(p) + ". This runs climate from the high-voltage battery.", true); }));
+    if (list.length < 8) btn("New preset", "Saves the current settings under a name", null, newPreset, true);
+    if (list.length) btn("Edit presets", "Rename, update or delete", null, editPresets, true);
+    if (endFold()) line();
   };
   const preTab = () => {
     const climOn = !!d.climate && ["off", "unknown", "unavailable"].indexOf(d.climate) === -1;
@@ -1972,30 +2197,37 @@ async function tableApp() {
       const lim = unitRange(lo, hi), b = base || 0;
       stepper(label, toUnit(b + a[k]), tempUnit(), 1, lim[0], lim[1], (v) => save(k, label, fromUnit(v) - b, v + tempUnit()));
     };
+    if (!climOn) presetRows();
     stepper("Run time", a.run, " min", 1, 1, 30, (v) => save("run", "Run time", v, v + " min"));
-    section("Auto settings");
+    foldSection("Auto settings", "Heat " + tempText(a.heatTemp) + " · Cool " + tempText(a.coolTemp));
     at("heatTemp", "Heat temperature", 62, 82);
     at("coolTemp", "Cool temperature", 62, 82);
     at("edge", "Heat below about (outside)", 49, 69, 59);
     btn("Accessories", accSummary(), null, accessoriesPopup);
-    section("Mild weather");
+    foldSection("Mild weather", a.mild ? "Skips climate from " + tempText(a.mildLo) + " to " + tempText(a.mildHi) : "Skip is off");
     btn("Skip when mild: " + (a.mild ? "On" : "Off"), "Automations and calendar climate don't start the car when it's mild outside. Start auto here always runs.", a.mild ? col(P.green) : null, () => flip("mild", "Skip when mild"));
     if (a.mild) {
       at("mildLo", "Skip from (outside)", 30, Math.min(85, a.mildHi));
       at("mildHi", "Skip up to (outside)", Math.max(30, a.mildLo), 95);
     }
+    lined = !endFold();
   };
   // Directions to an event and Find my car. iOS has no default maps app in the US, so the app keeps its own choice.
-  const MAP_APPS = [["apple", "Apple Maps"], ["google", "Google Maps"], ["waze", "Waze"]];
+  const MAP_APPS = [["apple", "Apple Maps"], ["google", "Google Maps"], ["waze", "Waze"], ["abrp", "ABRP"]];
   const mapApp = () => MAP_APPS.find((m) => m[0] === getSet().maps) || MAP_APPS[0];
+  // ABRP (A Better Routeplanner) plans charging stops for a trip, so it is only used for directions.
+  const spotApp = () => (mapApp()[0] === "abrp" ? MAP_APPS[0] : mapApp());
+  const hasSpot = () => d.lat !== null && d.lon !== null && isFinite(Number(d.lat)) && isFinite(Number(d.lon)) && !(Number(d.lat) === 0 && Number(d.lon) === 0);
   const directionsUrl = (address) => {
     const to = encodeURIComponent(oneLine(address)), app = mapApp()[0];
     if (app === "google") return "https://www.google.com/maps/dir/?api=1&destination=" + to + "&travelmode=driving";
     if (app === "waze") return "https://waze.com/ul?q=" + to + "&navigate=yes";
+    // This link makes ABRP look the address up and start from the phone. Its "destinations" link needs coordinates, or the plan fails.
+    if (app === "abrp") return "https://abetterrouteplanner.com/?navigate=1&mode=d&name=" + to;
     return "http://maps.apple.com/?daddr=" + to + "&dirflg=d";
   };
   const spotUrl = (lat, lon, name) => {
-    const at = lat + "," + lon, app = mapApp()[0];
+    const at = lat + "," + lon, app = spotApp()[0];
     if (app === "google") return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(at);
     if (app === "waze") return "https://waze.com/ul?ll=" + encodeURIComponent(at);
     return "http://maps.apple.com/?ll=" + at + "&q=" + encodeURIComponent(name);
@@ -2003,12 +2235,12 @@ async function tableApp() {
   // Opens the chosen maps app at the car's last reported spot (from Kia's own data).
   const findCar = async () => {
     const lat = Number(d.lat), lon = Number(d.lon);
-    if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) { await note("No location", "Kia has no position for the car right now. Try Refresh from the car under More."); return; }
+    if (!hasSpot()) { await note("No location", "Kia has no position for the car right now. Try Refresh from the car under More."); return; }
     Safari.open(spotUrl(lat, lon, CAR_NAME));
   };
   const lockExtras = () => {
     section("Location");
-    btn("Find my car", "Opens " + mapApp()[1] + (d.locAt ? ". Location last updated " + ago(d.locAt) : " at the car's last reported location"), col(P.cyan), findCar);
+    btn("Find my car", "Opens " + spotApp()[1] + (d.locAt ? ". Location last updated " + ago(d.locAt) : " at the car's last reported location"), col(P.cyan), findCar);
     section("Doors, hood and trunk");
     const op = d.open || [], doors = op.filter((x) => x !== "Hood" && x !== "Trunk");
     const part = (label, isOpen, text) => kv(label, isOpen ? text : "Closed", isOpen ? col(P.amber) : null);
@@ -2099,12 +2331,10 @@ async function tableApp() {
   const schedTab = () => {
     homeBtn();
     const au = d.auto || {};
-    const sw = (k, label, sub) => { const on = au[k] === "on"; const r = new UITableRow(); r.height = sub ? 58 : 46;
-      const t = r.addText(label, sub || ""); t.titleFont = Font.semiboldSystemFont(16); t.titleColor = col(P.text); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 70;
-      const v = r.addText(on ? "On" : "Off"); v.titleFont = Font.semiboldSystemFont(16); v.titleColor = on ? col(P.green) : col(P.dim); v.rightAligned(); v.widthWeight = 30;
-      r.onSelect = () => flip(k, label); add(r); };
-    section("Calendar climate", "Needs a Shortcuts automation to run it. See the README.");
-    sw("calOn", "Calendar climate", "Starts auto climate before events that have an address");
+    const calOn = au.calOn === "on", cr = new UITableRow(); cr.height = 74;
+    const ct = cr.addText("Calendar climate", "Starts climate before events that have an address. Needs a Shortcuts automation. See the README."); ct.titleFont = Font.boldSystemFont(21); ct.titleColor = col(P.text); ct.subtitleFont = Font.systemFont(11); ct.subtitleColor = col(P.dim); ct.widthWeight = 80;
+    const cv = cr.addText(calOn ? "On" : "Off"); cv.titleFont = Font.semiboldSystemFont(16); cv.titleColor = calOn ? col(P.green) : col(P.dim); cv.rightAligned(); cv.widthWeight = 20;
+    cr.onSelect = () => flip("calOn", "Calendar climate"); add(cr); line();
     section("Next 3 days", "Tap an event for directions in " + mapApp()[1] + ". Tap Active or Skipped to switch it.");
     if (eventsErr) { const r = new UITableRow(); r.height = 70; const c = r.addText("Could not load events", eventsErr); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = col(P.amber); c.subtitleFont = Font.systemFont(11); c.subtitleColor = col(P.dim); add(r); }
     else if (events === null) { const r = new UITableRow(); r.height = 44; const c = r.addText("Loading events…"); c.titleFont = Font.systemFont(14); c.titleColor = col(P.dim); add(r); }
@@ -2115,9 +2345,10 @@ async function tableApp() {
         const skipped = e.key && sk.indexOf(e.key) >= 0;
         const drive = e.real && !skipped && e.when > nowT ? drives[e.key] : undefined;
         const w = drive === undefined ? null : preheatWindow(e.when, drive, getSet());
-        const r = new UITableRow(); r.height = w ? 78 : 62;
+        const far = drive === undefined ? "" : rangeWarning(d.range, drive);
+        const r = new UITableRow(); r.height = far ? 106 : w ? 78 : 62;
         const sub = timeText(e) + (e.real ? " · " + e.loc.split(",")[0].slice(0, 34) : (e.allDay ? "" : " · no address")) +
-          (w ? "\n" + drive + " min drive · start climate " + clock(w.from) + " to " + clock(w.leave) : "");
+          (w ? "\n" + drive + " min drive · start climate " + clock(w.from) + " to " + clock(w.leave) : "") + (far ? "\n⚠️ " + far : "");
         const t = r.addText(e.title, sub); t.titleFont = Font.semiboldSystemFont(15); t.titleColor = e.real && !skipped ? col(P.text) : col(P.dim); t.subtitleFont = Font.systemFont(11); t.subtitleColor = col(P.dim); t.widthWeight = 66;
         // Scriptable ignores the color and font set on a button, so a dot shows the status and bold() makes the word bold.
         const v = e.real ? r.addButton(skipped ? "🟠 " + bold("Skipped") : "🟢 " + bold("Active")) : r.addText("Inactive"); v.titleFont = Font.semiboldSystemFont(13); v.titleColor = !e.real ? col(P.dim) : skipped ? col(P.amber) : col(P.green); v.rightAligned(); v.widthWeight = 34;
@@ -2129,8 +2360,9 @@ async function tableApp() {
       });
       const r = new UITableRow(); r.height = 40; const c = r.addButton("Reload events"); c.titleColor = col(P.cyan); c.centerAligned(); c.onTap = () => { events = null; build(); loadEvents(); }; add(r);
     }
-    section("Fixed departure times");
+    foldSection("Fixed departure times");
     btn("Use a Shortcuts automation", "Set a time of day and run climate. See the README.", null, () => {}, true);
+    lined = !endFold();
   };
   const calPickTab = () => {
     homeBtn();
@@ -2168,21 +2400,45 @@ async function tableApp() {
       add(r);
     });
   };
+  // Looks for a new version once each time the app opens. Says nothing if there is none or GitHub cannot be reached.
+  let update = null;
+  const quietCheck = async () => {
+    let list;
+    try { list = await findUpdates(!!getSet().beta); } catch (e) { return; }
+    update = list[0] || null;
+    if (!update) return;
+    if (tab === "home" || tab === "more") build();
+    // A new first number (1.x to 2.0) also pops up, once. Not while something else is going on; then it waits for the next opening.
+    const major = (v) => parseInt(v, 10), key = major(update.v) + (isBeta(update.v) ? "b" : "");
+    if (major(update.v) <= major(APP_VERSION) || getSet().majorSeen === key || tab !== "home" || busy || status || asking) return;
+    const st = getSet(); st.majorSeen = key; putSet(st);
+    try { await offerUpdate(list); } catch (e) { setStatus(""); await fail(e); }
+  };
+  const offerUpdate = async (list) => {
+    const x = list[0];
+    if (await confirm("Version " + verText(x.v) + " is available", list.map((u) => verText(u.v) + ": " + u.text).join("\n\n") + "\n\nYour Kia login and settings stay. Any changes you made to the script are replaced.", "Install", false)) await doInstall(x);
+  };
+  const checkUpdates = async () => {
+    setStatus("Checking for updates…");
+    try {
+      const list = await findUpdates(!!getSet().beta);
+      update = list[0] || null;
+      setStatus("");
+      if (!list.length) { await note("You're up to date!", "Version " + verText(APP_VERSION) + " is the latest" + (getSet().beta ? ", including betas." : ".")); return; }
+      await offerUpdate(list);
+    } catch (e) { setStatus(""); await fail(e); }
+  };
+  const doInstall = async (x) => {
+    setStatus("Installing version " + verText(x.v) + "…");
+    await installUpdate(x);
+    update = null;
+    setStatus("✓ Version " + verText(x.v) + " installed. Close and reopen the app.");
+    await note("Version " + verText(x.v) + " installed", "Close Niro Direct and open it again to use it.");
+  };
   const moreTab = () => {
     if (!d.empty) homeBtn();
-    // Tap a title to open or close the settings under it. All start closed, except signing in when that is not done.
-    const section = (t) => {
-      const open = !!openSecs[t] || (d.empty && t === "Kia account");
-      folded = false;
-      const r = new UITableRow(); r.height = 58;
-      const c = r.addText(t); c.titleFont = Font.boldSystemFont(21); c.titleColor = col(P.text); c.widthWeight = 88;
-      const v = r.addText(open ? "▾" : "▸"); v.titleFont = Font.systemFont(20); v.titleColor = col(P.dim); v.rightAligned(); v.widthWeight = 12;
-      r.onSelect = () => { openSecs[t] = !open; build(); };
-      add(r); line();
-      folded = !open;
-    };
     const account = () => {
-      section("Kia account");
+      foldSection("Kia account", "", null, d.empty);
       setting("Sign in to Kia", "Email, password and one-time code", null, async () => {
         if (!(await kiaSetupCreds())) return;
         try { await kiaLogin(true); await kiaVehicle(); await refresh(); } catch (e) { await fail(e); }
@@ -2193,14 +2449,14 @@ async function tableApp() {
         await note("Connection check", L.join("\n"));
       });
       setting("Sign out of Kia", "Removes the saved email, password and tokens from this iPhone", col(P.red), async () => {
-        if (!(await confirm("Sign out?", "This deletes your Kia login and the saved car data from this iPhone.", "Sign out", true))) return;
+        if (!(await confirm("Sign out?", "This deletes your Kia login, the saved car data, the charging history and the battery log from this iPhone.", "Sign out", true))) return;
         [KK.user, KK.pass, KK.rm, KK.sid, KK.vin, KK.vname, KK.dev, KK.cuuid].forEach(kdel);
-        try { const fm = FileManager.local(); const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE); if (fm.fileExists(cp)) fm.remove(cp); } catch (e) {}
+        try { const fm = FileManager.local(); const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE); if (fm.fileExists(cp)) fm.remove(cp); const lp = chargeLogPath(fm); if (fm.fileExists(lp)) fm.remove(lp); const bp = battLogPath(fm); if (fm.fileExists(bp)) fm.remove(bp); } catch (e) {}
         await note("Signed out", "Open the app again to sign in.");
       });
     };
     if (d.empty) account(); // signing in comes first until it is done
-    section("Car and display");
+    foldSection("Car and display");
     setting("Car name: " + CAR_NAME, "Shown at the top of the app and on the widgets", null, async () => {
       const r = await askText("Car name", "What should the app call your car?", [{ ph: "Name", val: CAR_NAME }]);
       if (r && r[0]) { kset(KEY_NAME, r[0]); CAR_NAME = r[0]; build(); }
@@ -2214,11 +2470,11 @@ async function tableApp() {
       const i = await choose("Temperature", "", ["Fahrenheit (°F)", "Celsius (°C)"]);
       if (i >= 0) { const s = getSet(); s.units = i === 1 ? "C" : "F"; putSet(s); setStatus("✓ Temperature: " + tempUnit()); }
     });
-    setting("Maps app: " + mapApp()[1], "Used for event directions and Find my car", null, async () => {
+    setting("Maps app: " + mapApp()[1], mapApp()[0] === "abrp" ? "Plans charging stops for event directions. Find my car uses Apple Maps." : "Used for event directions and Find my car", null, async () => {
       const i = await choose("Maps app", "Pick one that is installed on this iPhone.", MAP_APPS.map((m) => m[1]));
       if (i >= 0) { const s = getSet(); s.maps = MAP_APPS[i][0]; putSet(s); setStatus("✓ Maps app: " + mapApp()[1]); }
     });
-    section("Calendar climate");
+    foldSection("Calendar climate");
     const offN = (getSet().calOff || []).length;
     setting("Calendars: " + (offN ? offN + " off" : "all on"), "Choose which calendars can start climate", null, () => { tab = "calpick"; cals = null; calsErr = ""; build(); loadCals(); });
     const a = autoView(d.auto);
@@ -2227,15 +2483,17 @@ async function tableApp() {
     setting("Automations run every: " + (ev30 ? "30" : "15") + " min", "For drive-time starts. Match how far apart yours are. Tap to change.", null, () => {
       const s = getSet(); s.every = ev30 ? 15 : 30; putSet(s); setStatus("✓ Automations run every " + s.every + " min");
     });
+    setting("Get the climate shortcut", "Step 1. Adds Niro Auto Climate to Shortcuts", null, () => Safari.open(SHORTCUT_CLIMATE));
+    setting("Get the 15-minute timer", "Step 2. Then turn on the times around when you leave", null, () => Safari.open(SHORTCUT_TIMER));
     setting("Open Shortcuts", "Set up or run your climate shortcut and automations", col(P.cyan), () => Safari.open("shortcuts://"));
-    section("Walk-away lock");
+    foldSection("Walk-away lock");
     setting("Set up walk-away lock", "Locks the car after your iPhone disconnects from it", null, async () => {
       const a = new Alert(); a.title = "Walk-away lock";
       a.message = "In Shortcuts, tap Automation, then +.\n\n1. Choose CarPlay or Bluetooth (pick your car).\n2. Turn on Is Disconnected, turn off Is Connected, and choose Run Immediately.\n3. Add a Wait action: 60 seconds.\n4. Add Run Script (Scriptable). Pick Niro Direct, with the text: lock\n\nThis can lock your keys in the car. Kia does not check where they are, so take them with you. It also locks if someone is still inside.";
       a.addAction("Open Shortcuts"); a.addCancelAction("Close");
       if ((await a.presentAlert()) === 0) Safari.open("shortcuts://");
     });
-    section("Charging");
+    foldSection("Charging");
     setting("Home charger: " + (getSet().chargerKw >= 5 ? "Level 2" : "Level 1") + " (" + getSet().chargerKw + " kW)", "Used for the 'time to charge' estimate when the car reports no power", null, async () => {
       const i = await choose("Home charger", "Pick what you charge with at home.", ["Level 1 (about 1.2 kW)", "Level 2 (about 7.2 kW)", "Type my own kW"]);
       if (i < 0) return;
@@ -2244,32 +2502,36 @@ async function tableApp() {
       else { const r = await askText("Charger power", "kW into the battery. A Level 1 outlet is about 1.0 to 1.4.", [{ ph: "kW", val: s.chargerKw }]); const n = r ? parseFloat(r[0]) : NaN; if (!(n > 0.3 && n < 20)) return; s.chargerKw = n; }
       putSet(s); build();
     });
-    section("Update car data");
+    foldSection("Update car data");
     setting("Refresh", "Reads Kia's saved data. Does not wake the car.", null, refresh);
     setting("Refresh from the car", "Asks the car for fresh data. Wakes it and uses a little 12V battery.", col(P.amber), async () => {
       if (!(await confirm("Refresh from the car?", "This wakes the car and uses a little 12V battery. Do not use it often." + WAKE, "Refresh", false))) return;
       await runKia("Asking the car for fresh data", "Refresh", (cb) => kiaAction("rems/rvs", "POST", { requestType: 0 }, cb), null);
     });
     if (!d.empty) account();
-    const lastOpen = !folded;
-    folded = false; // always shown, not under a title
-    if (lastOpen) line();
-    setting("Check for updates", "Gets new versions of this app from GitHub", null, async () => {
-      setStatus("Checking for updates…");
+    if (endFold()) line(); // the rest is always shown
+    if (update) setting("Version " + verText(update.v) + " is available", "Tap to see what's new and install it", col(P.green), checkUpdates);
+    else setting("Check for updates", "Gets new versions of this app from GitHub", null, checkUpdates);
+    setting("What's new", "Changes in version " + verText(APP_VERSION), null, () => note("What's new in " + verText(APP_VERSION), WHATS_NEW.map((x) => "• " + x).join("\n\n")));
+    const beta = !!getSet().beta;
+    setting("Beta updates: " + (beta ? "On" : "Off"), beta ? "Check for updates also finds test versions" : "Try new features before everyone else", beta ? col(P.green) : null, async () => {
+      const save = (on) => { const s = getSet(); s.beta = on; putSet(s); setStatus("✓ Beta updates: " + (on ? "on" : "off")); };
+      if (!beta) {
+        if (!(await confirm("Turn on beta updates?", "Betas get less testing, so something may not work, including climate starting by itself. You can turn this off and go back to the regular version here at any time.", "Turn on", false))) return;
+        save(true);
+        await checkUpdates();
+        return;
+      }
+      if (update && isBeta(update.v)) update = null;
+      save(false);
+      if (!isBeta(APP_VERSION)) return;
       try {
-        const list = await findUpdates();
-        setStatus("");
-        if (!list.length) { await note("You're up to date!", "Version " + APP_VERSION + " is the latest."); return; }
-        const v = list[0].v;
-        if (!(await confirm("Version " + v + " is available", list.map((x) => x.v + ": " + x.text).join("\n\n") + "\n\nYour Kia login and settings stay. Any changes you made to the script are replaced.", "Install", false))) return;
-        setStatus("Installing version " + v + "…");
-        await installUpdate(v);
-        setStatus("✓ Version " + v + " installed. Close and reopen the app.");
-        await note("Version " + v + " installed", "Close Niro Direct and open it again to use it.");
+        const x = (await listVersions(""))[0];
+        if (await confirm("Go back to version " + verText(x.v) + "?", "Beta updates are off, but this is still " + verText(APP_VERSION) + ". Go back now, or tap Cancel to keep it until the next regular version comes out.", "Go back to " + verText(x.v), false)) await doInstall(x);
       } catch (e) { setStatus(""); await fail(e); }
     });
     const vr = new UITableRow(); vr.height = 40;
-    const vt = vr.addText("Niro Direct version " + APP_VERSION); vt.titleFont = Font.systemFont(13); vt.titleColor = col(P.dim); add(vr);
+    const vt = vr.addText("Niro Direct version " + verText(APP_VERSION)); vt.titleFont = Font.systemFont(13); vt.titleColor = col(P.dim); add(vr);
   };
 
   // Scriptable cannot scroll a table. On a new screen, only the short top part is shown for a moment, which makes
@@ -2278,8 +2540,11 @@ async function tableApp() {
   function build() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
+    // A new screen starts with its sections closed. The calendar and color lists belong to More, so its open section stays open.
+    const picker = (t) => t === "calpick" || t === "carcolor";
+    if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
-    folded = false;
+    folded = false; lined = false;
     table.removeAllRows();
     statusRow();
     heroRows();
@@ -2298,42 +2563,232 @@ async function tableApp() {
   }
   if (tab === "sched") loadEvents();
   build();
+  quietCheck();
   await table.present(false);
 }
 
 
 
+// ---------- Warnings: 12V battery and range ----------
+// Climate is still sent when the 12V battery is low: running it charges that battery. This only explains a possible refusal.
+function v12Warning(v) {
+  const n = num(v);
+  return n !== null && n < V12_RED ? "The 12V battery is low (" + Math.round(n) + "%), so the car may ignore remote commands until it has been driven." : "";
+}
+// Only the drive time is known, so this assumes a mile a minute each way plus 15 miles spare. That is on the high side for most trips.
+function rangeWarning(range, drive) {
+  const r = num(range), need = Math.round(drive * 2);
+  return r !== null && drive > 0 && r < need + 15 ? "Range may be short: " + Math.round(r) + " mi left, up to about " + need + " mi there and back." : "";
+}
+
+// ---------- Charging history ----------
+// Estimated from the battery level each time the app or a widget reads Kia's data. Kept in a file on this iPhone, never sent anywhere.
+const CHARGE_LOG = "niro_charges.json";
+const CHARGE_LOSS = 1.12; // the outlet supplies about 12% more than reaches the battery
+const FAST_KW = 12; // faster than this is a public fast charger, which the home price does not fit
+function chargeLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), CHARGE_LOG); }
+function readCharges() {
+  try {
+    const fm = FileManager.local(), o = JSON.parse(fm.readString(chargeLogPath(fm)));
+    return { last: o.last || null, list: Array.isArray(o.list) ? o.list : [] };
+  } catch (e) { return { last: null, list: [] }; }
+}
+function writeCharges(o) { const fm = FileManager.local(); fm.writeString(chargeLogPath(fm), JSON.stringify(o)); }
+// Adds one reading. Returns true when the log changed. Rises while parked at the same odometer reading are one charge.
+function addReading(log, d, s) {
+  const soc = num(d.soc), t = Date.parse(d.updated), odo = num(d.odo), kw = num(d.power);
+  if (soc === null || isNaN(t)) return false;
+  const last = log.last, on = d.charging === "on" || d.plug === "on";
+  if (last && t <= last.t) return false;
+  log.last = { t: t, soc: soc, odo: odo, on: on };
+  if (!last) return true;
+  const gain = soc - last.soc;
+  // Driving downhill can add a percent or two, so a small rise counts only if the cable was in.
+  if (gain <= 0 || !(on || last.on || gain >= 3)) return true;
+  const kwh = gain / 100 * s.packKwh, hours = (t - last.t) / 3600000, low = kwh * lowShare(last.t, t, kwh, s);
+  const fast = (d.charging === "on" && kw !== null && kw > FAST_KW) || kwh / hours > FAST_KW;
+  const c = log.list[log.list.length - 1];
+  if (c && odo !== null && c.odo === odo && last.odo === odo) { c.t1 = t; c.to = soc; c.kwh += kwh; c.low = (c.low || 0) + low; c.fast = c.fast || fast; }
+  else log.list.push({ t0: last.t, t1: t, from: last.soc, to: soc, kwh: kwh, low: low, odo: odo, fast: fast });
+  log.list = log.list.slice(-400);
+  return true;
+}
+// ---------- Low-rate hours ----------
+// For electricity plans with a cheaper time of day. The same hours every day; the car's own schedule does the waiting.
+const minClock = (m) => clock(new Date(2000, 0, 1, Math.floor(m / 60), m % 60));
+// The window that starts on the day of t, moved by some days.
+function lowWindow(t, days, s) {
+  const y = t.getFullYear(), m = t.getMonth(), d = t.getDate() + days, over = s.lowTo <= s.lowFrom ? 1 : 0;
+  return [new Date(y, m, d, 0, s.lowFrom).getTime(), new Date(y, m, d + over, 0, s.lowTo).getTime()];
+}
+const inLow = (t, s) => [-1, 0].some((k) => { const w = lowWindow(t, k, s); return t.getTime() >= w[0] && t.getTime() < w[1]; });
+const lowMinutes = (s) => ((s.lowTo - s.lowFrom + 1439) % 1440) + 1;
+// Hours between two times that fall in low-rate hours.
+function lowHours(t0, t1, s) {
+  let sum = 0;
+  for (let k = -1; k < 400; k++) {
+    const w = lowWindow(new Date(t0), k, s);
+    if (w[0] >= t1) break;
+    sum += Math.max(0, Math.min(t1, w[1]) - Math.max(t0, w[0]));
+  }
+  return sum / 3600000;
+}
+// How much of a charge was in low-rate hours, 0 to 1. Only the times of two readings are known, so if the charge would fit in the
+// low-rate hours between them, it is counted there.
+function lowShare(t0, t1, kwh, s) {
+  if (!s.lowOn) return 0;
+  const hours = (t1 - t0) / 3600000, need = Math.min(hours, kwh / s.chargerKw);
+  return need > 0 ? Math.min(1, lowHours(t0, t1, s) / need) : 0;
+}
+
+function logCharge(d) { try { const log = readCharges(); if (addReading(log, d, getSet())) writeCharges(log); } catch (e) {} }
+const money = (n) => "$" + n.toFixed(2);
+function homeCost(list, price) {
+  const s = getSet();
+  return list.filter((c) => !c.fast).reduce((a, c) => {
+    const r = s.plan ? planRates(s, new Date(c.t1)) : s;
+    if (s.plan) price = r.price;
+    const lp = s.lowOn && r.lowPrice > 0 ? r.lowPrice : price;
+    const low = s.lowOn ? Math.min(c.kwh, c.low || 0) : 0; return a + (low * lp + (c.kwh - low) * price) * CHARGE_LOSS;
+  }, 0);
+}
+// One month's total as text. back is 0 for this month, 1 for last month.
+function monthText(list, back, price, now) {
+  const m = new Date(now.getFullYear(), now.getMonth() - back, 1), e = new Date(now.getFullYear(), now.getMonth() - back + 1, 1);
+  const in1 = list.filter((c) => c.t1 >= m.getTime() && c.t1 < e.getTime());
+  if (!in1.length) return "None recorded";
+  return "About " + Math.round(in1.reduce((a, c) => a + c.kwh, 0)) + " kWh" + (price > 0 && in1.some((c) => !c.fast) ? " · " + money(homeCost(in1, price)) : "");
+}
+
+// ---------- Battery log ----------
+// One row per new reading from Kia: [time, main battery %, 12V %, odometer, state, range]. state: 0 unplugged, 1 plugged in, 2 charging.
+// Kept in a file on this iPhone. No location, name or vehicle ID.
+const BATT_LOG = "niro_battery.json";
+const BATT_MAX = 3000;
+function battLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), BATT_LOG); }
+function readBattery() {
+  try { const fm = FileManager.local(), o = JSON.parse(fm.readString(battLogPath(fm))); return Array.isArray(o) ? o : []; } catch (e) { return []; }
+}
+function writeBattery(list) { const fm = FileManager.local(); fm.writeString(battLogPath(fm), JSON.stringify(list)); }
+// Adds a reading. Returns true when the log changed.
+function addBattery(list, d) {
+  const t = Date.parse(d.updated), soc = num(d.soc);
+  if (soc === null || isNaN(t)) return false;
+  const n = list.length, last = list[n - 1];
+  if (last && t <= last[0]) return false;
+  const row = [t, soc, num(d.v12), num(d.odo), d.charging === "on" ? 2 : d.plug === "on" ? 1 : 0, num(d.range)];
+  const same = (a) => a && a.slice(1).join() === row.slice(1).join();
+  if (same(last) && same(list[n - 2])) last[0] = t; // nothing changed: move the end of the flat stretch
+  else list.push(row);
+  if (list.length > BATT_MAX) list.splice(0, list.length - BATT_MAX);
+  return true;
+}
+function logBattery(d) { try { const l = readBattery(); if (addBattery(l, d)) writeBattery(l); } catch (e) {} }
+// Miles driven and energy used, newest first, until enough miles or the start time is reached. Includes climate and parked losses.
+// Skipped: stretches that began plugged in or gained charge, and ones too good to be true, because a charge may be hidden in them.
+function battUse(list, pack, since, maxMiles) {
+  let miles = 0, pct = 0;
+  for (let i = list.length - 1; i > 0 && miles < maxMiles; i--) {
+    const a = list[i - 1], b = list[i];
+    if (a[0] < since) break;
+    const drop = a[1] - b[1], mi = a[3] !== null && b[3] !== null ? b[3] - a[3] : null;
+    if (mi === null || mi < 0 || a[4] > 0 || drop <= -3 || (drop < 0 && b[4] > 0)) continue;
+    if (mi >= 20 && mi > drop / 100 * pack * 7) {
+      // The odometer can arrive a reading after the battery level, so judge this stretch together with the one before it.
+      const z = list[i - 2], zd = z ? z[1] - b[1] : 0, zm = z && z[3] !== null ? b[3] - z[3] : null;
+      if (!z || z[0] < since || z[4] > 0 || z[1] < a[1] || zm === null || zm < mi || zm > zd / 100 * pack * 7) continue;
+      miles += zm; pct += zd; i--;
+      continue;
+    }
+    miles += mi; pct += drop;
+  }
+  return { miles: miles, kwh: pct / 100 * pack, pct: pct };
+}
+// Miles per kWh over about the last 100 miles, or null until there is enough to go on.
+function battEff(list, pack, now) {
+  const u = battUse(list, pack, now - 30 * 86400000, 100);
+  return u.miles >= 30 && u.pct >= 10 ? { eff: u.miles / u.kwh, miles: u.miles } : null;
+}
+// The log as plain text, oldest first.
+function batteryText(list, pack, now) {
+  const z = (n) => String(n).padStart(2, "0"), L = (v, w) => String(v).padEnd(w), e = battEff(list, pack, now.getTime());
+  const day = (t) => t.getFullYear() + "-" + z(t.getMonth() + 1) + "-" + z(t.getDate()), tm = (t) => z(t.getHours()) + ":" + z(t.getMinutes());
+  const v = (x, u) => (x === null || x === undefined ? "--" : Math.round(x) + u);
+  return ["Niro Direct battery log", "Saved " + day(now) + " " + tm(now),
+    "Efficiency: " + (e ? "about " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "not enough driving yet"),
+    "Assumes a " + pack + " kWh battery. The 12V figure is the charge level the car reports, not volts.", "",
+    L("Date", 12) + L("Time", 7) + L("Battery", 9) + L("12V", 6) + L("Odometer", 12) + L("Range", 9) + "Status"
+  ].concat(list.map((r) => { const t = new Date(r[0]); return L(day(t), 12) + L(tm(t), 7) + L(v(r[1], "%"), 9) + L(v(r[2], "%"), 6) + L(v(r[3], " mi"), 12) + L(v(r[5], " mi"), 9) + ["Unplugged", "Plugged in", "Charging"][r[4]]; })).join("\n") + "\n";
+}
+// A line from 0 to 100%. pts: [[time, percent]].
+function percentChart(pts, from, to, color) {
+  const W = 720, H = 210, x0 = 76, x1 = W - 14, y0 = 14, y1 = H - 40, dc = new DrawContext();
+  dc.size = new Size(W, H); dc.opaque = false; dc.respectScreenScale = false;
+  const X = (t) => x0 + (x1 - x0) * (t - from) / (to - from), Y = (p) => y1 - (y1 - y0) * Math.max(0, Math.min(100, p)) / 100;
+  dc.setFont(Font.systemFont(22)); dc.setTextColor(col(P.dim));
+  [0, 50, 100].forEach((p) => {
+    const g = new Path(); g.move(new Point(x0, Y(p))); g.addLine(new Point(x1, Y(p)));
+    dc.addPath(g); dc.setLineWidth(1); dc.setStrokeColor(new Color(FGH, 0.18)); dc.strokePath();
+    dc.setTextAlignedRight(); dc.drawTextInRect(p + "%", new Rect(0, Y(p) - 14, x0 - 12, 28));
+  });
+  const md = (t) => { const q = new Date(t); return (q.getMonth() + 1) + "/" + q.getDate(); };
+  dc.setTextAlignedLeft(); dc.drawTextInRect(md(from), new Rect(x0, y1 + 8, 100, 28));
+  dc.setTextAlignedRight(); dc.drawTextInRect("Today", new Rect(x1 - 100, y1 + 8, 100, 28));
+  const l = new Path();
+  pts.forEach((q, i) => { const pt = new Point(X(q[0]), Y(q[1])); if (i) l.addLine(pt); else l.move(pt); });
+  dc.addPath(l); dc.setLineWidth(4); dc.setStrokeColor(col(color)); dc.strokePath();
+  const e = pts[pts.length - 1]; dc.setFillColor(col(color)); dc.fillEllipse(new Rect(X(e[0]) - 7, Y(e[1]) - 7, 14, 14));
+  return dc.getImage();
+}
+
+// ---------- Ready-made shortcuts ----------
+// iCloud links that open the shortcut in Shortcuts, where the person looks at it and chooses to add it.
+const SHORTCUT_CLIMATE = "https://www.icloud.com/shortcuts/69114793349e40d1a1b09e9c9f9ae301";
+const SHORTCUT_TIMER = "https://www.icloud.com/shortcuts/6666ff5a41b94062a133c28fffc5f514";
+
 // ---------- App updates ----------
-// Only runs when tapped in More. Reads this app's public GitHub page and sends nothing about you or the car.
+// Runs when the app opens and when tapped, never from widgets or Shortcuts. Reads this app's public GitHub page and sends nothing about you or the car.
 const UPDATE_URL = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/";
+// Regular versions are in the main folder and betas in the beta folder. Each has a README with a Versions list.
+const isBeta = (v) => /-beta\./.test(v);
+const verText = (v) => String(v).replace("-beta.", " beta ");
+// 1.4-beta.1 is newer than 1.3 and older than 1.4.
 function newerVersion(a, b) {
-  const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  const parts = (v) => { const [n, beta] = String(v).split("-beta."), p = n.split(".").map(Number); return [p[0] || 0, p[1] || 0, p[2] || 0, beta === undefined ? Infinity : Number(beta)]; };
+  const x = parts(a), y = parts(b);
+  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] > y[i];
   return false;
 }
-async function updateGet(file) {
-  const r = new Request(UPDATE_URL + encodeURIComponent(file));
+async function updateGet(path) {
+  const r = new Request(UPDATE_URL + path.split("/").map(encodeURIComponent).join("/"));
   r.timeoutInterval = 60;
   const t = await r.loadString();
   if (!r.response || r.response.statusCode !== 200) throw new Error("GitHub did not send the file. Try again later.");
   return t;
 }
-// Newer versions than this one from the README's Versions list, newest first: [{ v, text }].
-async function findUpdates() {
-  const all = (await updateGet("README.md")).split("\n").map((l) => l.match(/^- \*\*(\d+(?:\.\d+)+)\*\*: (.+)$/)).filter(Boolean);
+// Versions listed in a folder's README, newest first: [{ v, text, dir }]. dir is "" or "beta/".
+async function listVersions(dir) {
+  const all = (await updateGet(dir + "README.md")).split("\n").map((l) => l.match(/^- \*\*(\d+(?:\.\d+)+(?:-beta\.\d+)?)\*\*: (.+)$/)).filter(Boolean);
   if (!all.length) throw new Error("Could not read the list of versions.");
-  return all.map((m) => ({ v: m[1], text: m[2].replace(/\*\*/g, "").trim() })).filter((x) => newerVersion(x.v, APP_VERSION)).sort((a, b) => (newerVersion(a.v, b.v) ? -1 : 1));
+  return all.map((m) => ({ v: m[1], text: m[2].replace(/\*\*/g, "").trim(), dir: dir })).sort((a, b) => (newerVersion(a.v, b.v) ? -1 : 1));
+}
+// Versions newer than this one, newest first. Notes for betas are left out once their regular version is out.
+async function findUpdates(withBeta) {
+  let all = await listVersions("");
+  if (withBeta) { const top = all[0].v; all = all.concat((await listVersions("beta/")).filter((x) => newerVersion(x.v, top))); }
+  return all.filter((x) => newerVersion(x.v, APP_VERSION)).sort((a, b) => (newerVersion(a.v, b.v) ? -1 : 1));
 }
 // Replaces this script's own file, so its name stays the same. Nothing is written until the download has been checked.
-async function installUpdate(v) {
+async function installUpdate(x) {
+  const v = x.v;
   const path = module.filename;
   let fm = FileManager.local();
   if (fm.isFileStoredIniCloud(path)) fm = FileManager.iCloud();
   const old = fm.readString(path);
   if (!old || old.indexOf("const APP_VERSION = ") < 0) throw new Error("Could not find this script's file. Nothing was changed.");
-  let code = await updateGet("Niro Direct.js");
-  const got = (code.match(/^const APP_VERSION = "([\d.]+)"/m) || [])[1];
-  if (got !== v) throw new Error("Version " + v + " is not ready to download yet. Try again in a few minutes.");
+  let code = await updateGet(x.dir + "Niro Direct.js");
+  const got = (code.match(/^const APP_VERSION = "([^"]+)"/m) || [])[1];
+  if (got !== v) throw new Error("Version " + verText(v) + " is not ready to download yet. Try again in a few minutes.");
   if (code.indexOf("// Variables used by Scriptable.") !== 0 || !/Script\.complete\(\);\s*$/.test(code)) throw new Error("The download was incomplete. Nothing was changed.");
   try { new (Object.getPrototypeOf(async function () {}).constructor)(code); } catch (e) { throw new Error("The download was damaged. Nothing was changed."); }
   // Scriptable keeps the script's icon and run settings in this line, so keep the ones on this iPhone.
@@ -2401,7 +2856,11 @@ async function headless(act, extra) {
           if (plan.leaveIn <= 0) { Script.setShortcutOutput("Too late to start climate for " + e.title + "."); return; }
           const w = preheatWindow(e.when, drive, s);
           const msg = e.title + " is a " + drive + " min drive. Start climate " + clock(w.from) + " to " + clock(w.leave) + ", then leave.";
-          if (first) await out(msg); else Script.setShortcutOutput(msg);
+          if (first) {
+            let d0 = null;
+            try { d0 = await kiaStatus(); } catch (err) { d0 = savedStatus(); }
+            await out([msg, rangeWarning(d0 && d0.range, drive), v12Warning(d0 && d0.v12)].filter(Boolean).join(" "));
+          } else Script.setShortcutOutput(msg);
           return;
         }
         run = plan.run;
@@ -2409,11 +2868,11 @@ async function headless(act, extra) {
       // Marked first so two runs cannot both start the car. Unmarked if the start fails, so the next run tries again.
       markDone(e.key);
       let r;
-      try { r = await autoClimate("auto", null, null, run, true); } catch (err) { unmarkDone(e.key); throw new Error("could not start climate for " + e.title + ". " + String(err && err.message || err)); }
+      try { r = await autoClimate("auto", null, null, run, true); } catch (err) { unmarkDone(e.key); throw new Error(("could not start climate for " + e.title + ". " + String(err && err.message || err) + " " + v12Warning((savedStatus() || {}).v12)).trim()); }
       if (r.result === "failed") unmarkDone(e.key);
       if (r.result === "mild") { await out("Skipped climate for " + e.title + ". It's " + tempText(r.outside) + " outside."); return; }
       const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + tempText(r.temp);
-      await out(r.result === "done" ? to + " for " + e.title + " ✓" : r.result === "failed" ? "Kia says the car did not start " + doing + " for " + e.title + "." : to + " sent for " + e.title + ". No answer from the car yet.");
+      await out(r.result === "done" ? to + " for " + e.title + " ✓" : r.result === "failed" ? ("Kia says the car did not start " + doing + " for " + e.title + ". " + v12Warning(r.v12)).trim() : (to + " sent for " + e.title + ". No answer from the car yet. " + v12Warning(r.v12)).trim());
       return;
     }
     await out("Unknown action: " + act);

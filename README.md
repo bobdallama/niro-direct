@@ -15,7 +15,7 @@ A native iPhone app and home-screen widgets for a Kia Niro EV (built around a 20
 4. Name your car when asked (changeable in More).
 
 ## Update
-From version 1.3 on: open **More**, tap **Check for updates**, then **Install**. Close the app and open it again. The script keeps its name, so widgets and Shortcuts keep working. It checks only when you tap it.
+From version 1.3 on: open **More**, tap **Check for updates**, then **Install**. Close the app and open it again. The script keeps its name, so widgets and Shortcuts keep working. From version 1.5 on, the app also looks for a new version each time you open it and shows it on Home. Nothing installs until you tap it, and widgets and Shortcuts never check.
 
 For 1.2 and older, or if that fails, update by hand. Scriptable does not replace a script when you import a new one. It adds a copy with a number after the name. To update:
 1. Import the new `Niro Direct.scriptable`.
@@ -25,7 +25,7 @@ For 1.2 and older, or if that fails, update by hand. Scriptable does not replace
 Your Kia login and settings are kept in the iPhone's Keychain, not in the script, so they stay.
 
 ## Beta versions
-New features are tried out in the [beta folder](beta) first. Betas get less testing, so something may not work. Version 1.3 does not find them, so the first one has to be imported by hand. Its README has the steps and how to go back.
+New features are tried out in betas first. They get less testing, so something may not work. To get them, open **More** and turn on **Beta updates**. Turn it off there to go back to the regular version. Version 1.3 and older do not have this setting, so update to 1.5 first. Notes for each beta are in the [beta folder](beta).
 
 ## Android
 An early Android version is in the [android folder](android/README.md). It is an early test version for US and Canadian accounts, and its commands have not been tested on a real car yet.
@@ -33,6 +33,7 @@ An early Android version is in the [android folder](android/README.md). It is an
 ## Versions
 Your version is at the bottom of **More**. If no version shows there, you have 1.0 or older.
 
+- **1.5**: Climate presets. Charging history with energy and cost per month. Low-rate hours, with Find my plan for more than 50 US power companies. Battery use, with your estimated efficiency and a log you can save. ABRP as a maps app. Warnings when the 12V battery is low, when an event may be too far for your range, and before charging at the regular rate. Get the calendar climate shortcuts from inside the app. Sections open and close when you tap their title. Looks for new versions when you open it, and can get betas. Includes everything from the 1.4 betas. Your login and settings stay.
 - **1.3**: Next service is back on Home, with the miles left from Kia. New versions can be installed inside the app (More, **Check for updates**). Adds steps for walk-away lock. Settings under More are grouped: tap a title to open or close it. Each screen opens at the top.
 - **1.2**: Home shows the outside temperature where the car last was, next to Climate. It is a weather forecast, not a reading from the car.
 - **1.1**: Fixes calendar climate failing with "Kia sent no vehicle data" after Kia's sign-in expires, and tries again on the next run if a start fails. Choose Apple Maps, Google Maps or Waze for event directions and Find my car (More, **Maps app**). Charge limits have − and + buttons, and their bars run from 0 to 100%. The battery and charge limit bars should no longer shrink on some iPhones. The version number shows under More.
@@ -45,6 +46,17 @@ Add a Scriptable widget, choose "Niro Direct" as the script. Small, medium and l
 Charge start/stop, lock/unlock (unlock works only inside the app and asks you to confirm), climate heat/cool/auto, accessories (defrost, heated wheel, etc.), Find my car (opens your maps app), car color, light/dark widget theme, and a status view with tires, 12V, doors and cable.
 
 "Refresh" reads Kia's saved data and does not wake the car. "Refresh from the car" wakes it and uses a little 12V battery, so use it sparingly.
+
+## Presets
+Set the temperatures, run time and accessories the way you want them, then save them under a name in **Climate**, **Presets**. Tap a preset to start it.
+
+## Charging and battery
+All of this is under **Charge**, and it stays on your iPhone. It starts recording once you have version 1.5 (or a beta that had it), and only when the app or a widget reads new data from Kia.
+- **Charging history** estimates the energy added each month, and the cost once you enter your electricity price. It is an estimate, not a meter reading.
+- **Low-rate hours** are for plans with cheaper times of day. Enter the hours and prices yourself, or use **Find my plan**, which has plans from more than 50 US power companies. Prices can be out of date, so compare them with your bill. The app warns you before charging at the regular rate, but it does not wait for the cheaper hours. To charge only then, set a schedule in the car.
+- **Battery use** charts the main and 12V batteries and estimates your efficiency over about the last 100 miles. It can save the log as a text file. Home shows a leaf when efficiency is above 3.8 mi/kWh.
+
+The plan list comes from the public OpenEI U.S. Utility Rate Database.
 
 ## Auto climate
 "Auto" checks the outside temperature (free Open-Meteo, location of the car, else your phone, rounded to about half a mile) and heats below your threshold, otherwise cools. Set temperatures, run time and the threshold under Climate, Auto settings. To use °C instead of °F, go to More, Temperature. Opening the app also asks Open-Meteo for the temperature at the car's last location, to show it on Home.
@@ -59,12 +71,12 @@ iOS does not let apps run in the background, so nothing starts the car on its ow
 
 **Sending text to the script:** tap the arrow on the Run Script action, set **Input Type** to **Text** and type the word. Older Scriptable versions have a **Parameter** field instead. Turn **Show When Run** and **Open When Run** off so it can run in the background, and turn **Allow Long Running** on for anything that starts or locks the car, because Kia can take up to 40 seconds to answer. Leave it off for `nextaddress`, or a "Running script" banner appears on every run.
 
-The app starts climate when an event with an address begins within your lead time (default 30 min). In Schedules, tap an event for driving directions (More, **Maps app** switches between Apple Maps, Google Maps and Waze), or tap Active next to it to skip it. Home shows the next event with an address, even if you skipped it, with the start and leave times once Shortcuts has sent a drive time, and tapping On or Off there switches calendar climate. Go to More, Calendars to choose which calendars are used (all are on to begin with). On its own, it uses a fixed lead time, not live drive time. Set the lead time (More, **Start before the event**) to at least your drive time plus 15 minutes.
+The app starts climate when an event with an address begins within your lead time (default 30 min). In Schedules, tap an event for driving directions (More, **Maps app** switches between Apple Maps, Google Maps, Waze and ABRP, which plans the drive with charging stops), or tap Active next to it to skip it. Home shows the next event with an address, even if you skipped it, with the start and leave times once Shortcuts has sent a drive time, and tapping On or Off there switches calendar climate. Go to More, Calendars to choose which calendars are used (all are on to begin with). On its own, it uses a fixed lead time, not live drive time. Set the lead time (More, **Start before the event**) to at least your drive time plus 15 minutes.
 
 ### Optional: use the drive time from Apple Maps
 Instead of a fixed lead time, Shortcuts can look up the drive and the app starts climate when it is nearly time to leave.
 
-**Ready-made shortcuts.** Your script must be named exactly "Niro Direct". Open these on your iPhone, in this order:
+**Ready-made shortcuts.** Your script must be named exactly "Niro Direct". Get these in the app under More, Calendar climate, or open them here on your iPhone, in this order:
 1. [Niro Auto Climate](https://www.icloud.com/shortcuts/69114793349e40d1a1b09e9c9f9ae301): looks up the drive and starts climate. After adding it, run it once and allow what it asks for.
 2. [Run Every 15 Minutes](https://www.icloud.com/shortcuts/6666ff5a41b94062a133c28fffc5f514): runs the first one at the times you choose. It needs iOS 27, because older versions cannot share the times. It has every 15 minutes of the day, and **all of them arrive switched off**. Turn on **Enabled** only for the times around when you leave, and leave Notify off. To leave at about 8:00, turn on 7:30, 7:45 and 8:00. You can ignore or delete the rest.
 
