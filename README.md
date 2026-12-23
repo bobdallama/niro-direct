@@ -48,6 +48,8 @@ Your version is at the bottom of **More**. If no version shows there, you have 1
 ## Widgets
 Add a Scriptable widget, choose "Niro Direct" as the script. Small, medium and large sizes work. Tapping opens the app.
 
+If a Lock Screen widget still looks old after an update, remove it and add it again. iOS can keep showing the old picture.
+
 ## What the app does
 Charge start/stop, lock/unlock (unlock works only inside the app and asks you to confirm), climate heat/cool/auto, accessories (defrost, heated wheel, etc.), Find my car (opens your maps app), car color, light/dark widget theme, and a status view with tires, 12V, doors and cable.
 
