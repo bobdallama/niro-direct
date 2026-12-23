@@ -1,3 +1,5 @@
+![Niro Direct: unofficial app for the Kia Niro EV](images/niro-direct-logo.png)
+
 # Niro Direct for Scriptable
 
 A native iPhone app and home-screen widgets for a Kia Niro EV (built around a 2022 Niro EV). It talks straight to Kia Connect US. No server and no extra accounts.
