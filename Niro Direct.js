@@ -6,19 +6,21 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.5.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.6"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
-  "Fixes the Climate button on the classic and car widgets, which started climate as soon as you tapped it. Every widget button now opens its screen in the app, and nothing is sent until you choose it there.",
-  "Lock Screen: the circle shows the battery percent, and the rectangle is easier to read and shows problems on their own line.",
-  "Home Screen: the small widget shows your range, and the medium and large ones show low tires, open doors and a low 12V battery in words, plus the charging time left.",
-  "The classic and car widgets use the car color you chose.",
+  "Setup guide, under More: the steps for widgets, calendar climate, walk-away lock and Face ID in one place. It opens by itself after you first sign in.",
+  "Importing the script again no longer leaves you with two to sort out. Open the new copy, and it offers to replace the old one.",
+  "Home: pills with nothing to report fade into the background, so the ones that matter stand out.",
+  "Lock Screen circle: a thicker ring the size of Apple's battery circles, with the car from the logo. A bolt in the ring means it is charging. The percent is no longer in it. If a Lock Screen widget still looks old after an update, remove it and add it again.",
+  "The charging time left now comes from the car, so it is right on a fast charger too. Fast charges are no longer counted as home charging. It also shows the charging level, 1, 2 or 3.",
 ];
 
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
 const V12_AMBER = 65;   // below this it reads amber
 const LEAF_EFF = 3.8;   // miles per kWh above which Home shows a leaf
+const QUIET = 0.14;     // how strongly the pills on Home show when they have nothing to report (0 = hidden, 1 = full)
 const REFRESH_MIN = 15; // how often iOS is asked to refresh the widget
 // -------------------------------------------
 
@@ -107,18 +109,44 @@ function hm(mins) {
   if (m >= 1440) return Math.floor(m / 1440) + "d " + Math.round((m % 1440) / 60) + "h";
   return Math.floor(m / 60) + "h " + (m % 60) + "m";
 }
+// The rate the car reports while charging, in kW, or null.
+function chargeKw(d) { const kw = d.charging === "on" ? num(d.power) : null; return kw !== null && kw >= 0.5 ? kw : null; }
+const kwText = (kw) => (kw >= 10 ? Math.round(kw) : Math.round(kw * 10) / 10) + " kW";
+// The car's own estimate of the minutes left while charging, or null. It allows for charging slowing down.
+function carMins(d) { const m = d.charging === "on" ? num(d.mins) : null; return m !== null && m > 0 ? m : null; }
+// Charging faster than a home charger can. A 2022 Niro EV sends 0 as its rate, even at 41 kW, so the cable type decides, or the time left if there is none.
+function fastNow(d) {
+  if (d.charging !== "on") return false;
+  const kw = chargeKw(d), m = carMins(d), soc = num(d.soc), lim = num(d.limit);
+  if (kw !== null) return kw > FAST_KW;
+  if (Number(d.cable) > 0) return Number(d.cable) === 1;
+  return (m !== null && soc !== null && lim !== null && lim - soc >= 5 && (lim - soc) / 100 * getSet().packKwh / (m / 60) > FAST_KW);
+}
+// The limit that applies now: the fast charger (DC) one on a fast charger, else the home (AC) one.
+function limitNow(d) { const dc = num(d.limitDc); return dc !== null && fastNow(d) ? dc : num(d.limit); }
+// Charging level: 3 is known from the cable. 1 and 2 are told apart by the average power needed to reach the limit in the car's
+// own time left (about 1.2 kW against 7). 0 when it can't be told, such as close to the limit, where rounding spoils the math.
+function chargeLevel(d) {
+  if (d.charging !== "on") return 0;
+  if (fastNow(d)) return 3;
+  const m = carMins(d), soc = num(d.soc), lim = limitNow(d);
+  const kw = chargeKw(d) || (m !== null && soc !== null && lim !== null && lim - soc >= 5 ? (lim - soc) / 100 * getSet().packKwh / (m / 60) : null);
+  return kw === null ? 0 : kw > 2 ? 2 : 1;
+}
+const chargingText = (d) => "Charging" + (chargeLevel(d) ? " - Level " + chargeLevel(d) : "");
 function calcMins(d) {
   if (d.plug !== "on") return 0;
-  const soc = num(d.soc), lim = num(d.limit);
+  const soc = num(d.soc), lim = limitNow(d);
   if (soc === null || lim === null || soc >= lim) return 0;
-  const kw = num(d.power);
-  const rate = d.charging === "on" && kw !== null && kw >= 0.5 ? kw : getSet().chargerKw;
+  if (carMins(d) !== null) return carMins(d);
+  const rate = chargeKw(d) || getSet().chargerKw;
   return Math.max(5, Math.round(((lim - soc) / 100 * getSet().packKwh / rate * 60) / 5) * 5);
 }
-function chargeText(d) {
+// brief leaves out the level, for widgets.
+function chargeText(d, brief) {
   if (d.charging === "on") {
-    const t = hm(calcMins(d));
-    return "Charging" + (t ? " · " + t : "");
+    const t = timeLeft(d), kw = chargeKw(d);
+    return (brief ? "Charging" : chargingText(d)) + (kw !== null && !brief ? " · " + kwText(kw) : "") + (t ? " · " + t : "");
   }
   if (d.plug === "on") return "Plugged in";
   return "Unplugged";
@@ -326,8 +354,8 @@ function bigPercent(parent, soc, color, size) {
 }
 
 function statusLine(d) {
-  const lim = num(d.limit);
-  let t = chargeText(d);
+  const lim = limitNow(d);
+  let t = chargeText(d, true);
   if (lim !== null && (d.plug === "on" || d.charging === "on")) t += " to " + lim + "%";
   return t;
 }
@@ -359,7 +387,7 @@ function smallWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(12, 13, 10, 13);
-  const soc = num(d.soc), v = num(d.v12), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), v = num(d.v12), lim = limitNow(d), rng = num(d.range);
   const top = w.addStack();
   top.layoutHorizontally();
   top.centerAlignContent();
@@ -399,7 +427,7 @@ function mediumWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(10, 14, 10, 14);
-  const soc = num(d.soc), v = num(d.v12), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), v = num(d.v12), lim = limitNow(d), rng = num(d.range);
 
   const top = w.addStack();
   top.layoutHorizontally();
@@ -462,7 +490,7 @@ function smallCarWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(8, 12, 8, 12);
-  const soc = num(d.soc), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), lim = limitNow(d), rng = num(d.range);
   const row = w.addStack();
   row.layoutHorizontally();
   row.addSpacer();
@@ -491,7 +519,7 @@ function mediumCarWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(9, 14, 9, 14);
-  const soc = num(d.soc), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), lim = limitNow(d), rng = num(d.range);
   const top = w.addStack();
   top.layoutHorizontally();
   top.centerAlignContent();
@@ -541,7 +569,7 @@ function largeWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(12, 14, 12, 14);
-  const soc = num(d.soc), v = num(d.v12), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), v = num(d.v12), lim = limitNow(d), rng = num(d.range);
   const top = w.addStack();
   top.layoutHorizontally();
   top.centerAlignContent();
@@ -607,10 +635,9 @@ function largeWidget(d) {
   return w;
 }
 
+// The size and ring of Apple's own battery circles, so it matches the ones next to it. No background disc, as those have none.
 function circularWidget(d) {
-  const w = new ListWidget();
-  w.addAccessoryWidgetBackground = true;
-  const soc = num(d.soc), lim = num(d.limit);
+  const w = new ListWidget(), D = 58 * RING_BOX / 200; // the ring itself is 58 points wide
   w.setPadding(0, 0, 0, 0);
   const v = w.addStack();
   v.layoutVertically();
@@ -618,101 +645,60 @@ function circularWidget(d) {
   const h = v.addStack();
   h.layoutHorizontally();
   h.addSpacer();
-  const img = h.addImage(circularImage(soc, lim, d.charging === "on"));
-  img.imageSize = new Size(64, 64);
+  const img = h.addImage(circularImage(num(d.soc), limitNow(d), d.charging === "on"));
+  img.imageSize = new Size(D, D);
   img.centerAlignImage();
   h.addSpacer();
   v.addSpacer();
   return w;
 }
 
-// Lock screen circle: thin battery ring, small car on top (filled while charging), battery % under it.
+// Lock Screen circle: battery ring around the car's silhouette. While charging, a bolt sits in a gap at the top of the ring.
+// Everything is placed on a 200 x 200 grid. The picture is a little larger, because the bolt sticks out at the top.
+const RING_BOX = 228;
+// The bolt, and the two ends of the ring next to it, from the inner edge to the outer edge.
+const RING_BOLT = [81.5,13.9,109.5,-13.0,101.9,6.0,118.5,6.0,89.5,35.0,97.6,13.9];
+const RING_RIGHT = [138.5,29.9,131.9,26.6,125.7,24.2,119.2,22.3,112.1,20.9,123.5,9.4,124.2,7.8,124.5,6.0,124.2,4.3,123.5,2.8,129.7,4.5,136.0,6.7,142.2,9.3,148.2,12.4];
+const RING_LEFT = [61.5,29.9,68.1,26.6,74.3,24.2,81.4,22.2,88.5,20.8,88.9,19.9,80.9,19.9,78.7,19.2,77.3,18.1,76.5,17.2,76.0,16.2,75.5,14.4,75.8,12.1,77.0,10.0,86.4,0.9,77.6,2.5,68.7,5.0,60.1,8.3,51.8,12.4];
 function circularImage(soc, lim, chg) {
-  const size = 200, lw = 10, dc = new DrawContext();
-  dc.size = new Size(size, size);
+  const lw = 20, r = 90, off = (RING_BOX - 200) / 2, dc = new DrawContext(); // the ring is a tenth of the width, like Apple's
+  dc.size = new Size(RING_BOX, RING_BOX);
   dc.opaque = false;
   dc.respectScreenScale = true;
-  const c = size / 2, r = (size - lw) / 2;
-  const arc = (p0, p1) => {
-    const n = Math.max(2, Math.round((p1 - p0) * 180));
-    const path = new Path();
-    for (let i = 0; i <= n; i++) {
-      const a = -Math.PI / 2 + 2 * Math.PI * (p0 + (p1 - p0) * i / n);
-      const pt = new Point(c + r * Math.cos(a), c + r * Math.sin(a));
-      if (i === 0) path.move(pt); else path.addLine(pt);
-    }
-    return path;
+  const at = (p, rad) => { const a = -Math.PI / 2 + 2 * Math.PI * p; return [100 + rad * Math.cos(a), 100 + rad * Math.sin(a)]; };
+  const arc = (a, b, rad) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) * 180)), out = []; for (let i = 0; i <= n; i++) out.push(at(a + (b - a) * i / n, rad)); return out; };
+  // The end cap: a half circle around the middle of the ring at p. dir is 1 at the end and -1 at the start.
+  const cap = (p, dir) => { const m = at(p, r), a0 = -Math.PI / 2 + 2 * Math.PI * p, out = []; for (let i = 1; i < 16; i++) { const a = a0 + Math.PI * i / 16 + (dir > 0 ? 0 : Math.PI); out.push([m[0] + lw / 2 * Math.cos(a), m[1] + lw / 2 * Math.sin(a)]); } return out; };
+  const pairs = (f) => f.reduce((o, v, i) => { if (i % 2) o[o.length - 1].push(v); else o.push([v]); return o; }, []);
+  const fill = (pts, color) => { const path = new Path(); pts.concat([pts[0]]).forEach((q, i) => { const pt = new Point(q[0] + off, q[1] + off); if (i) path.addLine(pt); else path.move(pt); }); dc.addPath(path); dc.setFillColor(color); dc.fillPath(); };
+  const E = 0.08, outer = r + lw / 2, inner = r - lw / 2;
+  // From the start to p. With the bolt, the ring starts and ends at the gap around it.
+  const part = (p, color) => {
+    const start = chg ? pairs(RING_RIGHT) : cap(0, -1), whole = chg && p > 1 - E;
+    if (chg) p = Math.max(p, E + 0.01);
+    if (!chg && p >= 1) { fill(arc(0, 1, outer).concat(arc(1, 0, inner)), color); return; }
+    fill(start.concat(arc(chg ? E : 0, whole ? 1 - E : p, outer), whole ? pairs(RING_LEFT).reverse() : cap(p, 1), arc(whole ? 1 - E : p, chg ? E : 0, inner)), color);
   };
-  dc.setLineWidth(lw);
-  dc.setStrokeColor(new Color("#ffffff", 0.3));
-  dc.addPath(arc(0, 0.999));
-  dc.strokePath();
   const p = Math.max(0, Math.min(1, soc !== null ? soc / 100 : 0));
-  if (p > 0.005) {
-    dc.addPath(arc(0, p));
-    dc.setStrokeColor(Color.white());
-    dc.strokePath();
+  part(1, new Color("#ffffff", 0.3));
+  if (p > 0.005) part(p, Color.white());
+  if (lim !== null && lim < 100 && lim / 100 > p + 0.02 && !(chg && lim / 100 > 1 - E)) { // the charge limit, until the battery reaches it
+    const h = 0.0053;
+    fill(arc(lim / 100 - h, lim / 100 + h, outer).concat(arc(lim / 100 + h, lim / 100 - h, inner)), Color.white());
   }
-  if (lim !== null && lim > 0 && lim < 100) {
-    const a = -Math.PI / 2 + 2 * Math.PI * (lim / 100);
-    const t = new Path();
-    t.move(new Point(c + (r - lw) * Math.cos(a), c + (r - lw) * Math.sin(a)));
-    t.addLine(new Point(c + (r + lw) * Math.cos(a), c + (r + lw) * Math.sin(a)));
-    dc.addPath(t);
-    dc.setLineWidth(5);
-    dc.setStrokeColor(Color.white());
-    dc.strokePath();
-  }
-  // Front view car with a bolt in the windshield. Outlined normally, filled while charging.
-  const sc = 0.7, y0 = 36;
-  const Tx = (x) => 100 + (x - 100) * sc, Ty = (y) => y0 + (y - 58) * sc;
-  const T = (x, y) => new Point(Tx(x), Ty(y));
-  const poly = (pts, rev, pa) => {
-    const q = rev ? pts.slice().reverse() : pts;
-    pa = pa || new Path();
-    pa.move(T(q[0][0], q[0][1]));
-    for (let k = 1; k < q.length; k++) pa.addLine(T(q[k][0], q[k][1]));
-    pa.addLine(T(q[0][0], q[0][1]));
-    return pa;
-  };
-  const rr = (x, y, w, h, rad) => {
-    const pts = [], cs = [[x + w - rad, y + rad, -90], [x + w - rad, y + h - rad, 0], [x + rad, y + h - rad, 90], [x + rad, y + rad, 180]];
-    cs.forEach((c) => { for (let a = 0; a <= 90; a += 30) { const t = (c[2] + a) * Math.PI / 180; pts.push([c[0] + rad * Math.cos(t), c[1] + rad * Math.sin(t)]); } });
-    return pts;
-  };
-  const dot = (cx, cy, rad) => { const pts = []; for (let a = 0; a < 360; a += 45) pts.push([cx + rad * Math.cos(a * Math.PI / 180), cy + rad * Math.sin(a * Math.PI / 180)]); return pts; };
-  dc.setFillColor(Color.white());
-  dc.setStrokeColor(Color.white());
-  if (chg) {
-    const car = new Path();
-    poly([[70, 96], [77, 70], [83, 61], [92, 58], [108, 58], [117, 61], [123, 70], [130, 96]], false, car);
-    poly([[80, 90], [85, 70], [90, 65], [110, 65], [115, 70], [120, 90]], true, car);
-    poly(rr(58, 88, 84, 32, 10), false, car);
-    poly(dot(70, 103, 5), true, car);
-    poly(dot(130, 103, 5), true, car);
-    dc.addPath(car);
-    dc.fillPath();
-  } else {
-    dc.setLineWidth(5);
-    const cab = new Path();
-    cab.move(T(72, 92)); cab.addLine(T(79, 68)); cab.addCurve(T(92, 58), T(82, 61), T(86, 58)); cab.addLine(T(108, 58)); cab.addCurve(T(121, 68), T(114, 58), T(118, 61)); cab.addLine(T(128, 92));
-    dc.addPath(cab); dc.strokePath();
-    const bod = new Path();
-    bod.addRoundedRect(new Rect(Tx(58), Ty(88), 84 * sc, 32 * sc), 8, 8);
-    dc.addPath(bod); dc.strokePath();
-    dc.fillEllipse(new Rect(Tx(65), Ty(98), 10 * sc, 10 * sc));
-    dc.fillEllipse(new Rect(Tx(125), Ty(98), 10 * sc, 10 * sc));
-  }
-  dc.fillRect(new Rect(Tx(66), Ty(120), 16 * sc, 11 * sc));
-  dc.fillRect(new Rect(Tx(118), Ty(120), 16 * sc, 11 * sc));
-  const bolt = poly([[106, 66], [93, 81], [100, 81], [96, 90], [109, 74], [102, 74]].map((b) => [101 + (b[0] - 101) * 1.2, 78 + (b[1] - 78) * 1.2]), false);
-  dc.addPath(bolt);
-  dc.fillPath();
-  dc.setTextAlignedCenter();
-  dc.setTextColor(Color.white());
-  dc.setFont(Font.boldSystemFont(50));
-  dc.drawTextInRect((soc !== null ? Math.round(soc) : "--") + "%", new Rect(0, 96, size, 62));
+  // Placed by its visual weight, not its edges: the front of the car is lower than the back.
+  logoCar(dc, off + 36.6, off + 64.7, 130);
+  if (chg) fill(pairs(RING_BOLT), Color.white());
   return dc.getImage();
+}
+// The silhouette of the car in the logo: outlines in 1/50 units on a 60.86 x 30.56 grid. The windows and wheels run the other way, so they are cut out.
+const LOGO_BODY = [[22,1185,22,1148,23,1143,27,1114,23,1101,19,1081,15,1059,12,1037,9,1014,6,990,4,966,3,942,1,917,0,892,0,867,0,842,1,817,2,792,3,766,5,741,7,716,9,692,12,667,16,644,20,620,24,597,28,575,34,551,40,533,44,522,48,514,55,498,60,489,69,475,79,461,93,443,127,404,141,387,275,213,281,206,288,199,296,191,303,184,316,173,332,160,340,155,355,145,373,136,397,123,423,111,449,100,484,86,518,74,536,68,571,57,605,48,623,43,657,35,692,28,726,23,760,18,795,13,829,10,881,7,920,5,996,3,1035,2,1113,0,1191,0,1268,1,1307,1,1383,3,1457,6,1493,8,1564,12,1633,17,1698,23,1759,30,1804,37,1831,42,1857,48,1882,54,1895,57,1919,64,1941,71,1953,75,1974,84,1985,88,2005,98,2016,104,2034,114,2099,155,2154,191,2224,237,2292,283,2372,339,2433,382,2452,396,2459,400,2465,403,2472,405,2487,409,2497,410,2530,415,2564,419,2597,425,2628,431,2645,435,2675,442,2706,451,2735,460,2750,465,2777,475,2792,482,2818,494,2832,501,2856,514,2871,525,2881,533,2888,539,2896,548,2906,560,2912,569,2917,579,2922,589,2926,597,2933,617,2939,636,2952,680,2957,697,2963,711,2970,725,2973,731,2981,742,2988,753,2996,765,3003,779,3009,792,3015,806,3020,819,3024,833,3028,847,3031,862,3034,877,3036,892,3038,908,3040,924,3042,960,3043,978,3043,1017,3042,1059,3040,1130,3040,1136,3038,1144,3035,1157,3032,1164,3029,1172,3023,1181,3016,1192,3008,1200,2998,1208,2991,1212,2984,1216,2975,1221,2968,1224,2960,1226,2945,1230,2928,1233,2921,1263,2919,1267,2909,1294,2907,1299,2894,1324,2892,1328,2877,1352,2874,1355,2856,1377,2852,1380,2832,1399,2829,1402,2807,1418,2802,1420,2779,1433,2774,1435,2750,1445,2744,1446,2719,1452,2714,1453,2688,1455,2682,1456,2657,1454,2651,1454,2626,1449,2620,1448,2596,1439,2591,1437,2567,1426,2562,1423,2540,1409,2536,1406,2515,1388,2512,1385,2493,1364,2490,1360,2474,1338,2471,1334,2457,1309,2455,1305,2444,1278,2443,1274,2435,1247,1623,1262,1622,1270,1612,1310,1600,1345,1584,1381,1581,1385,1563,1414,1560,1418,1540,1444,1536,1448,1513,1471,1509,1474,1481,1494,1452,1510,1446,1512,1416,1522,1384,1527,1377,1528,1345,1527,1314,1522,1307,1520,1277,1509,1248,1493,1243,1490,1218,1471,1214,1467,1191,1444,1188,1440,1167,1414,1165,1410,1147,1380,1145,1376,1128,1339,1116,1301,1108,1264,1102,1222,1102,1218,483,1189,480,1224,480,1229,473,1265,471,1269,461,1303,459,1308,444,1339,442,1344,424,1372,421,1376,400,1401,396,1406,370,1428,342,1446,336,1449,306,1461,275,1467,267,1468,236,1468,201,1461,170,1449,164,1446,139,1431,134,1427,108,1404,85,1378,82,1373,64,1345,62,1340,47,1309,45,1304,34,1270,33,1266,26,1230,25,1226,22,1189],[275,428,274,432,273,435,273,437,274,440,275,442,277,444,279,446,281,448,284,448,286,449,1097,469,1100,469,1102,468,1106,466,1108,464,1109,462,1110,460,1111,457,1111,453,1110,451,1056,313,1041,280,1030,259,1019,239,1013,230,1001,212,995,203,988,195,982,188,975,181,968,174,960,168,953,162,945,157,937,153,929,148,920,145,911,142,902,139,892,138,881,137,860,136,838,135,814,136,790,137,763,139,736,142,693,148,663,154,633,160,603,167,587,170,556,179,541,183,526,189,511,195,497,201,483,208,469,216,456,224,443,232,431,241,419,251,407,261,395,272,384,283,372,295,361,308,350,321,339,335,328,349,318,364,296,395],[1123,134,1121,134,1118,135,1116,137,1114,139,1113,141,1112,143,1111,146,1111,148,1111,151,1113,155,1130,181,1147,209,1158,228,1175,258,1185,278,1201,308,1220,349,1239,391,1246,401,1252,410,1258,417,1264,424,1269,427,1276,432,1281,435,1288,438,1297,441,1307,443,1317,444,1327,445,1339,446,2267,435,2271,435,2274,433,2276,431,2278,429,2280,426,2280,422,2279,418,2278,414,2275,411,2232,380,2203,358,2141,315,2077,272,2045,251,2012,230,1979,209,1945,189,1895,159,1892,158,1865,153,1838,149,1811,145,1755,138,1727,135,1667,130,1637,128,1574,125,1509,123,1476,123,1408,123,1374,123,1304,125,1269,126,1197,130],[362,1172,361,1157,360,1146,358,1135,356,1124,353,1113,349,1103,344,1090,339,1081,334,1072,329,1064,321,1054,314,1048,306,1040,298,1035,291,1031,284,1027,273,1024,265,1022,258,1022,250,1022,242,1023,234,1025,224,1028,216,1032,209,1037,200,1044,193,1050,187,1057,179,1067,174,1075,169,1084,163,1097,160,1103,157,1113,154,1124,152,1131,149,1149,148,1168,148,1187,149,1202,152,1221,154,1228,157,1238,160,1248,163,1255,167,1265,170,1271,177,1282,181,1287,187,1295,195,1304,200,1308,207,1313,212,1317,219,1321,226,1324,231,1326,242,1329,247,1329,255,1330,263,1329,268,1329,278,1326,284,1324,291,1321,298,1317,303,1313,310,1308,314,1304,319,1300,325,1292,331,1285,334,1279,339,1271,343,1265,348,1252,353,1238,356,1228,358,1221,361,1202,362,1183],[1496,1187,1495,1168,1492,1150,1490,1137,1486,1124,1482,1112,1478,1099,1470,1084,1464,1073,1458,1063,1448,1051,1441,1042,1433,1035,1427,1030,1421,1026,1412,1021,1406,1018,1400,1015,1391,1012,1382,1010,1375,1009,1369,1008,1359,1009,1350,1010,1343,1011,1337,1013,1328,1016,1318,1021,1310,1026,1304,1030,1298,1035,1290,1042,1283,1051,1273,1063,1267,1073,1259,1088,1253,1099,1247,1116,1244,1128,1241,1137,1239,1150,1237,1159,1235,1178,1235,1196,1235,1205,1236,1219,1237,1228,1239,1241,1240,1250,1244,1263,1247,1276,1250,1284,1255,1296,1259,1304,1262,1311,1269,1322,1278,1335,1283,1341,1290,1349,1298,1357,1304,1361,1310,1365,1318,1371,1324,1374,1331,1377,1337,1379,1343,1381,1350,1382,1359,1383,1369,1383,1375,1383,1382,1382,1388,1381,1394,1379,1403,1375,1412,1371,1418,1367,1424,1363,1433,1357,1443,1347,1448,1341,1456,1332,1464,1318,1468,1311,1474,1300,1478,1292,1482,1280,1487,1263,1490,1250,1492,1241,1494,1228,1495,1219,1496,1200]];
+function logoCar(dc, x, y, w) {
+  const k = w / 60.86 / 50, path = new Path();
+  LOGO_BODY.forEach((q) => { for (let i = 0; i <= q.length; i += 2) { const pt = new Point(x + q[i % q.length] * k, y + q[i % q.length + 1] * k); if (i) path.addLine(pt); else path.move(pt); } });
+  dc.addPath(path);
+  dc.setFillColor(Color.white());
+  dc.fillPath();
 }
 
 function rectangularWidget(d) {
@@ -728,7 +714,7 @@ function rectangularWidget(d) {
   line(top, (soc !== null ? soc : "--") + "%", Font.boldSystemFont(17));
   top.addSpacer();
   line(top, (rng !== null ? Math.round(rng) : "--") + " mi", Font.semiboldSystemFont(14));
-  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, num(d.limit), Color.white(), W, 9, 16));
+  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, limitNow(d), Color.white(), W, 9, 16));
   bi.imageSize = new Size(W, 9);
   w.addSpacer(1);
   line(w, (d.lock === "locked" ? "Locked" : "Unlocked") + " · " + (d.charging === "on" ? "Charging" + (left ? " " + left : "") : chargeText(d)), Font.mediumSystemFont(11));
@@ -871,7 +857,7 @@ function stageImage(d, W, H, o) {
   // Pills
   const lockC = locked ? P.green : P.red;
   const lt = locked ? "Locked" : "Unlocked";
-  const st = chg ? "Charging" + (d.eta ? " · " + d.eta : "") : plug ? "Plugged in" : "Unplugged";
+  const st = chg ? chargingText(d) : plug ? "Plugged in" : "Unplugged";
   const stC = plug ? P.cyan : P.dim;
   const doorX = cx + cw * 0.28, doorY = cy + ch * 0.56;
   if (o.side) {
@@ -894,23 +880,24 @@ function stageImage(d, W, H, o) {
     // The order was chosen so that no two lines cross.
     const col_ = [
       { t: hb ? "Hood open" : "Hood closed", c: hb ? P.red : P.dim, bad: hb, f: [0.72, 0.26] },
-      { t: t12, c: c12, bad: c12 !== P.dim, f: [0.62, 0.30], solid: true },
+      { t: t12, c: c12, bad: c12 !== P.dim, f: [0.62, 0.30] },
       { t: trb ? "Trunk open" : "Trunk closed", c: trb ? P.red : P.dim, bad: trb, f: [0.03, 0.30] },
       { t: doors.length ? (doors.length === 1 ? "Door open" : doors.length + " doors open") : "Doors closed", c: doors.length ? P.red : P.dim, bad: doors.length > 0, f: dp },
-      { t: lt, c: lockC, bad: true, f: [0.30, 0.40], solid: true },
+      { t: lt, c: lockC, bad: true, f: [0.30, 0.40] },
       { t: tireBad ? "Low tire" : "Tires OK", c: tireBad ? P.red : P.dim, bad: tireBad, f: tp },
-      { t: st, c: plug ? P.cyan : P.dim, bad: true, f: [0.92, 0.51], solid: true }
+      { t: st, c: plug ? P.cyan : P.dim, bad: plug, f: [0.92, 0.51] }
     ];
+    if (chg && timeLeft(d)) col_.push({ t: timeLeft(d) + " left", c: P.cyan, bad: true, f: null }); // on its own line, to stay clear of the car
     if (swap && o.pills) col_.forEach((it, i) => {
       const y0 = (swap ? 58 : 78) + i * (ph + 4), ym = y0 + ph / 2, w = tw(it.t), x0 = 2 + w;
-      const shown = it.bad || it.solid, fd = shown ? 1 : 0.3;
-      if (shown) {
+      const shown = it.bad, fd = shown ? 1 : QUIET; // nothing to report: barely there
+      if (shown && it.f) { // the time left has no spot on the car to point to
         const [tx, ty] = P_(it.f[0], it.f[1]), ex = Math.max(x0 + 2, tx - Math.abs(ty - ym));
         dash(x0, ym, ex, ym, it.c, fd);
         if (Math.abs(ty - ym) > 0.5) dash(ex, ym, tx, ty, it.c, fd);
         dot(tx, ty, it.c, fd);
       }
-      drawPill(2, y0, it.t, it.c, it.solid ? 1 : fd);
+      drawPill(2, y0, it.t, it.c, fd);
     });
   }
   return dc.getImage();
@@ -918,7 +905,7 @@ function stageImage(d, W, H, o) {
 
 // Solid battery bar like the app: grey track, fill (amber under 20%, green while charging, white otherwise), limit tick and label.
 function solidBar(d, W, sym, note) {
-  const soc = num(d.soc), lim = num(d.limit), chg = d.charging === "on";
+  const soc = num(d.soc), lim = limitNow(d), chg = d.charging === "on";
   const k = 2, bh = 6, hasL = !!(lim && lim < 100), yo = sym && hasL ? 12 : 0, H = yo + bh + (note ? 18 : hasL ? 13 : 2); // a note needs room for letters that hang down
   const dc = new DrawContext();
   dc.size = new Size(W * k, H * k);
@@ -1101,7 +1088,7 @@ function largeStageWidget(d) {
   centered(w, stageImage(d, 300, 206, { fs: 12, ph: 22, soc: 52, bare: true, v12: true }), 300, 206);
   updateRow(w, d, 300);
   w.addSpacer(6);
-  const soc = num(d.soc), lim = num(d.limit);
+  const soc = num(d.soc), lim = limitNow(d);
   addSolidBar(w, d, 300);
   w.addSpacer(10);
   iconRow(w, d, 40, 300);
@@ -1300,7 +1287,7 @@ const kiaPrompt = async (title, msg, fields, action) => {
 };
 
 async function kiaSetupCreds() {
-  const r = await kiaPrompt("Kia Connect sign-in", "Use the same email and password as the Kia Access app. They are stored in the iOS Keychain on this iPhone.",
+  const r = await kiaPrompt("Kia Connect sign-in", "Use the same email and password as the Kia Access app. You need a US account with Kia Connect turned on. Kia then sends you a one-time code.\n\nYour login is stored in the iOS Keychain on this iPhone.",
     [{ ph: "Email", val: kget(KK.user) }, { ph: "Password", secure: true }], "Sign in");
   if (!r || !r[0] || !r[1]) return false;
   kset(KK.user, r[0]); kset(KK.pass, r[1]);
@@ -1433,6 +1420,7 @@ function kiaParse(j, targets) {
     soc: nz(ev.batteryStatus, "unknown"),
     range: nz(dist.value, "unknown"),
     plug: Number(ev.batteryPlugin) > 0 ? "on" : "off",
+    cable: nz(ev.batteryPlugin, "unknown"), // 1 is a fast charger, others are home cables
     charging: ev.batteryCharge === true || ev.batteryCharge === 1 || ev.batteryCharge === "1" ? "on" : "off",
     power: nz(ev.realTimePower, "unknown"),
     mins: nz(g(ev, "remainChargeTime.0.timeInterval.value"), "unknown"),
@@ -1637,6 +1625,7 @@ async function autoClimate(mode, cb, status, run, skipMild, preset) {
 let START_TAB = "";
 async function tableApp() {
   const note = async (t, m) => { const a = new Alert(); a.title = t; a.message = m; a.addAction("OK"); await a.presentAlert(); };
+  const firstRun = !kget(KK.user) && !kcGet(KEY_NAME); // never set up on this iPhone
   if (!kget(KK.user) || !kget(KK.pass)) { if (!(await kiaSetupCreds())) return; }
   if (!kget(KK.sid)) {
     try { await kiaLogin(true); await kiaVehicle(); } catch (e) { await note("Kia sign-in failed", String(e && e.message || e)); }
@@ -1647,7 +1636,7 @@ async function tableApp() {
     CAR_NAME = kcGet(KEY_NAME);
   }
   let d = await loadDirect();
-  let tab = START_TAB || "home", status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, busy = false, cals = null, calsErr = "";
+  let tab = START_TAB || (firstRun && !d.empty ? "setup" : "home"), status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, busy = false, cals = null, calsErr = "";
   const table = new UITable();
   table.showSeparators = false;
   const sleep = (ms) => new Promise((r) => Timer.schedule(ms, false, r));
@@ -1789,7 +1778,7 @@ async function tableApp() {
     });
     add(row);
   };
-  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" ? "more" : "home"; build(); };
+  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" || tab === "setup" ? "more" : "home"; build(); };
   // Scriptable tables can't keep a row in place while scrolling, so each screen also ends with a Back button.
   const bottomBack = () => {
     const r = new UITableRow(); r.height = 52;
@@ -1930,7 +1919,7 @@ async function tableApp() {
     const red = d.tires === "on" || codes > 0 || (v !== null && v < V12_RED);
     foldSection("Car status", bad.length ? bad.join(" · ") : "No problems reported", bad.length ? col(red ? P.red : P.amber) : null, bad.length > 0); // opens by itself when something is wrong
     kv("Tires", tiresText(d), d.tires === "on" ? col(P.red) : null);
-    kv("Cable", d.charging === "on" ? "Charging" : d.plug === "on" ? "Plugged in" : "Unplugged", d.charging === "on" ? col(P.cyan) : null);
+    kv("Cable", d.charging === "on" ? chargingText(d) : d.plug === "on" ? "Plugged in" : "Unplugged", d.charging === "on" ? col(P.cyan) : null);
     kv("12V battery", v !== null ? Math.round(v) + "%" : "?", v === null ? null : v < V12_RED ? col(P.red) : v < V12_AMBER ? col(P.amber) : null);
     kv("Fault codes", String(d.dtc));
     const odo = num(d.odo) !== null ? Math.round(num(d.odo)).toLocaleString() + " mi" : "?", sv = num(d.service);
@@ -2369,6 +2358,16 @@ async function tableApp() {
       add(r);
     });
   };
+  // The optional extras in one place. Nothing here is needed to use the app.
+  const setupTab = () => {
+    section("Setup guide", "You're signed in and ready to go. Everything below is optional, and you can come back here from More.");
+    const goMore = (sec) => { openSecs[sec] = true; tab = "more"; build(); };
+    setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
+    setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again."));
+    setting("Warm or cool the car before events", "Calendar climate is " + (getSet().calOn ? "on" : "off") + ". It needs two shortcuts.", null, () => goMore("Calendar climate"));
+    setting("Lock when you walk away", "Uses a Shortcuts automation", null, () => goMore("Walk-away lock"));
+    setting("Require Face ID", "Uses the iPhone's own app lock", null, () => note("Require Face ID", "Anyone holding your unlocked iPhone can open this app and unlock the car. To prevent that, use the iPhone's own app lock (iOS 18 or later):\n\n1. Go to your Home Screen.\n2. Touch and hold the Scriptable icon.\n3. Tap Require Face ID.\n\nThis locks all of Scriptable. Afterward, check that your widgets and automations still work."));
+  };
   // Looks for a new version once each time the app opens. Says nothing if there is none or GitHub cannot be reached.
   let update = null;
   const quietCheck = async () => {
@@ -2479,6 +2478,7 @@ async function tableApp() {
     });
     if (!d.empty) account();
     if (endFold()) line(); // the rest is always shown
+    setting("Setup guide", "Widgets, calendar climate, walk-away lock and Face ID", null, () => { tab = "setup"; build(); });
     if (update) setting("Version " + verText(update.v) + " is available", "Tap to see what's new and install it", col(P.green), checkUpdates);
     else setting("Check for updates", "Gets new versions of this app from GitHub", null, checkUpdates);
     setting("What's new", "Changes in version " + verText(APP_VERSION), null, () => note("What's new in " + verText(APP_VERSION), WHATS_NEW.map((x) => "• " + x).join("\n\n")));
@@ -2501,6 +2501,9 @@ async function tableApp() {
     });
     const vr = new UITableRow(); vr.height = 40;
     const vt = vr.addText("Niro Direct version " + verText(APP_VERSION)); vt.titleFont = Font.systemFont(13); vt.titleColor = col(P.dim); add(vr);
+    const dr = new UITableRow(); dr.height = 34;
+    const dt = dr.addText("Donate"); dt.titleFont = Font.systemFont(13); dt.titleColor = col(P.dim);
+    dr.onSelect = () => Safari.open("https://ko-fi.com/bobdallama"); add(dr);
   };
 
   // Scriptable cannot scroll a table. On a new screen, only the short top part is shown for a moment, which makes
@@ -2509,8 +2512,8 @@ async function tableApp() {
   function build() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
-    // A new screen starts with its sections closed. The calendar and color lists belong to More, so its open section stays open.
-    const picker = (t) => t === "calpick" || t === "carcolor";
+    // A new screen starts with its sections closed. The calendar and color lists and the setup guide belong to More, so its open section stays open.
+    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup";
     if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
     folded = false; lined = false;
@@ -2523,7 +2526,7 @@ async function tableApp() {
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
   }
   function buildRest() {
-    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else moreTab(); }
+    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else moreTab(); }
     else moreTab();
     if (!d.empty && ["home", "charge", "pre", "lock", "sched"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
@@ -2565,7 +2568,7 @@ function readCharges() {
 function writeCharges(o) { const fm = FileManager.local(); fm.writeString(chargeLogPath(fm), JSON.stringify(o)); }
 // Adds one reading. Returns true when the log changed. Rises while parked at the same odometer reading are one charge.
 function addReading(log, d, s) {
-  const soc = num(d.soc), t = Date.parse(d.updated), odo = num(d.odo), kw = num(d.power);
+  const soc = num(d.soc), t = Date.parse(d.updated), odo = num(d.odo);
   if (soc === null || isNaN(t)) return false;
   const last = log.last, on = d.charging === "on" || d.plug === "on";
   if (last && t <= last.t) return false;
@@ -2575,7 +2578,7 @@ function addReading(log, d, s) {
   // Driving downhill can add a percent or two, so a small rise counts only if the cable was in.
   if (gain <= 0 || !(on || last.on || gain >= 3)) return true;
   const kwh = gain / 100 * s.packKwh, hours = (t - last.t) / 3600000, low = kwh * lowShare(last.t, t, kwh, s);
-  const fast = (d.charging === "on" && kw !== null && kw > FAST_KW) || kwh / hours > FAST_KW;
+  const fast = fastNow(d) || kwh / hours > FAST_KW;
   const c = log.list[log.list.length - 1];
   if (c && odo !== null && c.odo === odo && last.odo === odo) { c.t1 = t; c.to = soc; c.kwh += kwh; c.low = (c.low || 0) + low; c.fast = c.fast || fast; }
   else log.list.push({ t0: last.t, t1: t, from: last.soc, to: soc, kwh: kwh, low: low, odo: odo, fast: fast });
@@ -2760,15 +2763,40 @@ async function installUpdate(x) {
   if (got !== v) throw new Error("Version " + verText(v) + " is not ready to download yet. Try again in a few minutes.");
   if (code.indexOf("// Variables used by Scriptable.") !== 0 || !/Script\.complete\(\);\s*$/.test(code)) throw new Error("The download was incomplete. Nothing was changed.");
   try { new (Object.getPrototypeOf(async function () {}).constructor)(code); } catch (e) { throw new Error("The download was damaged. Nothing was changed."); }
+  saveScript(fm, path, old, code, "The new version could not be saved. If the app does not open, import it again from GitHub.");
+}
+// Writes a script file and reads it back. If that fails, the old one is put back (or the new file removed).
+function saveScript(fm, path, old, code, failText) {
   // Scriptable keeps the script's icon and run settings in this line, so keep the ones on this iPhone.
   const line = /^\/\/ icon-color:.*$/m, mine = old.match(line);
   if (mine) code = code.replace(line, () => mine[0]);
   let saved = false;
   try { fm.writeString(path, code); saved = fm.readString(path) === code; } catch (e) {}
   if (!saved) {
-    try { fm.writeString(path, old); } catch (e) {}
-    throw new Error("The new version could not be saved. If the app does not open, import it again from GitHub.");
+    try { if (old) fm.writeString(path, old); else fm.remove(path); } catch (e) {}
+    throw new Error(failText);
   }
+}
+// Importing the script again makes a copy with a number after its name, which widgets and Shortcuts don't use.
+// When that copy is opened, it offers to take the place of "Niro Direct". Returns true if it did.
+async function replaceOld() {
+  if (!/^Niro Direct[ (-]*\d+\)?$/.test(Script.name())) return false;
+  const say = async (t, m, yes) => { const a = new Alert(); a.title = t; a.message = m; if (yes) { a.addAction(yes); a.addCancelAction("Not now"); } else a.addAction("OK"); return (await a.presentAlert()) === 0; };
+  try {
+    const me = module.filename, to = me.replace(/[^/]+$/, "Niro Direct.js");
+    let fm = FileManager.local();
+    if (fm.isFileStoredIniCloud(me)) fm = FileManager.iCloud();
+    const old = fm.fileExists(to) ? fm.readString(to) : "", code = fm.readString(me);
+    if (me === to || !code || (old && old.indexOf("const APP_VERSION = ") < 0)) return false; // not ours to replace
+    const was = (old.match(/^const APP_VERSION = "([^"]+)"/m) || [])[1];
+    if (was && newerVersion(was, APP_VERSION)) return false; // never go back to an older version from here
+    if (!(await say(old ? "Replace the old Niro Direct?" : "Rename this to Niro Direct?", "This copy is named " + Script.name() + ", but widgets and Shortcuts look for Niro Direct." + (old ? " It can take the place of the old one" + (was ? " (version " + verText(was) + ")" : "") + "." : "") + "\n\nYour Kia login and settings stay.", old ? "Replace" : "Rename"))) return false;
+    saveScript(fm, to, old, code, "Nothing was changed.");
+    let gone = true;
+    try { fm.remove(me); } catch (e) { gone = false; }
+    await say("Done", "Go back to your list of scripts and open Niro Direct." + (gone ? "" : " You can delete " + Script.name() + "."));
+    return true;
+  } catch (e) { await say("Could not replace the old copy", String(e && e.message || e)); return false; }
 }
 
 // Runs without opening the table, for Shortcuts, the Action Button, Back Tap and Lock Screen controls.
@@ -2876,6 +2904,6 @@ if (config.runsInWidget) {
   const map = { charge: "charge", climate: "pre", lock: "lock", unlock: "lock", sched: "sched" };
   if (["charge", "pre", "lock", "sched"].indexOf(qtab) !== -1) START_TAB = qtab;
   else if (map[act]) START_TAB = map[act];
-  await tableApp();
+  if (!(await replaceOld())) await tableApp();
 }
 Script.complete();
