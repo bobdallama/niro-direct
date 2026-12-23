@@ -2,7 +2,6 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**There is no newer beta right now.** Version 1.5, the regular version, has everything from the betas below. If you have a beta, the app offers you 1.5.
 
 ## Install
 **If your version has Beta updates under More:** turn it on there, then tap **Install**.
@@ -18,6 +17,7 @@ Your Kia login and settings stay. A beta that you import by hand finds newer bet
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.5.1-beta.1**: Safety: climate only starts if Kia lists your car as fully electric. On a hybrid it could run the gas engine, which is dangerous in a closed garage. This covers the app, calendar climate and Shortcuts. Nothing changes for a Niro EV.
 - **1.5-beta.4**: Battery use, under Charge, logs and charts the main and 12V batteries, estimates efficiency over about the last 100 miles, and saves the log as a text file. Home shows a leaf when efficiency is above 3.8 mi/kWh. The log stays on your iPhone and starts with this version. Fixes ABRP saying it could not calculate a plan: it now looks up the event's address and starts from your iPhone's location, and the car's location is no longer sent.
 - **1.5-beta.3**: Adds ABRP (A Better Routeplanner) as a maps app under More. Tapping an event plans the drive with charging stops, starting from the car's last location, which is sent to ABRP with the event's address. Find my car uses Apple Maps when ABRP is chosen.
 - **1.5-beta.2**: Find my plan, under Charge, Low-rate hours, fills in the hours and prices for plans from more than 50 US power companies. Prices can be out of date, so compare them with your bill. The list comes from the public OpenEI U.S. Utility Rate Database.
