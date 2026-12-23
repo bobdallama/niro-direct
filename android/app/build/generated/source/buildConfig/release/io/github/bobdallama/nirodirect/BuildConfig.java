@@ -1,0 +1,12 @@
+/**
+ * Automatically generated file. DO NOT MODIFY
+ */
+package io.github.bobdallama.nirodirect;
+
+public final class BuildConfig {
+  public static final boolean DEBUG = false;
+  public static final String APPLICATION_ID = "io.github.bobdallama.nirodirect";
+  public static final String BUILD_TYPE = "release";
+  public static final int VERSION_CODE = 5;
+  public static final String VERSION_NAME = "0.4-beta.1";
+}

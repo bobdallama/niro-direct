@@ -1,0 +1,26 @@
+{
+    "logs": [
+        {
+            "outputFile": "io.github.bobdallama.nirodirect.app-mergeDebugResources-2:/values-night-v8/values-night-v8.xml",
+            "map": [
+                {
+                    "source": "/home/user/niro-direct/android/app/src/main/res/values-night/styles.xml",
+                    "from": {
+                        "startLines": "1",
+                        "startColumns": "4",
+                        "startOffsets": "16",
+                        "endColumns": "139",
+                        "endOffsets": "151"
+                    },
+                    "to": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "139",
+                        "endOffsets": "190"
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,11 @@
+R_DEF: Internal format may change without notice
+local
+drawable car
+drawable ic_bg
+drawable ic_fg
+drawable ic_update
+drawable logo_direct
+drawable logo_niro
+mipmap ic_launcher
+style Theme.NiroDirect
+xml no_backup

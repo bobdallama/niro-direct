@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.bobdallama.nirodirect.ViewModelTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-23T16:00:38.218Z" hostname="vm" time="3.873">
+  <properties/>
+  <testcase name="limitsSendBothValues" classname="io.github.bobdallama.nirodirect.ViewModelTest" time="2.837"/>
+  <testcase name="presetSurvivesThePinQuestion" classname="io.github.bobdallama.nirodirect.ViewModelTest" time="0.208"/>
+  <testcase name="presetsAreKeptAndStartedAsSaved" classname="io.github.bobdallama.nirodirect.ViewModelTest" time="0.288"/>
+  <testcase name="findMyCar" classname="io.github.bobdallama.nirodirect.ViewModelTest" time="0.099"/>
+  <testcase name="updatesFollowTheBetaSwitch" classname="io.github.bobdallama.nirodirect.ViewModelTest" time="0.158"/>
+  <testcase name="notificationsOnlyWhenTurnedOnAndOncePerVersion" classname="io.github.bobdallama.nirodirect.ViewModelTest" time="0.28"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
