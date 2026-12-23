@@ -1,7 +1,0 @@
-#Wed Dec 23 16:00:43 UTC 2026
-base.0=/home/user/niro-direct/android/app/build/intermediates/dex/release/mergeDexRelease/classes.dex
-base.1=/home/user/niro-direct/android/app/build/intermediates/dex/release/mergeDexRelease/classes2.dex
-path.0=classes.dex
-path.1=classes2.dex
-renamed.0=classes.dex
-renamed.1=classes2.dex
