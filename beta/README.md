@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.6 beta 1.** It has everything in 1.5.2, the regular version, plus the changes below.
+**The newest beta is 1.6 beta 2.** It has everything in 1.5.2, the regular version, plus the changes below.
 
 ## Install
 **If your version has Beta updates under More:** turn it on there, then tap **Install**.
@@ -18,6 +18,7 @@ Your Kia login and settings stay. A beta that you import by hand finds newer bet
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.6-beta.2**: Home shows Driving when the car's last report, up to 10 minutes old, says it is being driven. Calendar climate doesn't start if a report like that says you are already driving. The car doesn't report all the time, so both can miss a drive. Neither wakes the car. The Lock Screen circle has a thicker ring, the size of Apple's battery circles, with the car from the logo instead of the percent. A bolt in the ring means it is charging.
 - **1.6-beta.1**: Setup guide, under More, with the steps for widgets, calendar climate, walk-away lock and Face ID in one place. It opens by itself after you first sign in. Importing the script again no longer leaves you with two to sort out: open the new copy, and it offers to replace the old one. On Home, pills with nothing to report fade into the background, so the ones that matter stand out.
 - **1.5.2-beta.1**: Fixes the Climate button on the classic and car widgets, which started climate as soon as you tapped it. Every widget button now opens its screen in the app, and nothing is sent until you choose it there. The Lock Screen circle shows the battery percent, and the rectangle shows problems on their own line. The small widget shows your range. The medium and large widgets show low tires, open doors and a low 12V battery in words, plus the charging time left. The classic and car widgets use the car color you chose.
 - **1.5.1-beta.1**: Safety: climate only starts if Kia lists your car as fully electric. On a hybrid it could run the gas engine, which is dangerous in a closed garage. This covers the app, calendar climate and Shortcuts. Nothing changes for a Niro EV.

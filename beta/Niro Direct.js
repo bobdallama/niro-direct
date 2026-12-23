@@ -6,12 +6,15 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.6-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.6-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Setup guide, under More: the steps for widgets, calendar climate, walk-away lock and Face ID in one place. It opens by itself after you first sign in.",
   "Importing the script again no longer leaves you with two to sort out. Open the new copy, and it offers to replace the old one.",
   "Home: pills with nothing to report fade into the background, so the ones that matter stand out.",
+  "Home shows Driving when the car's last report, up to 10 minutes old, says it is being driven.",
+  "Calendar climate doesn't start if a report like that says you are already driving.",
+  "Lock Screen circle: a thicker ring the size of Apple's battery circles, with the car from the logo. A bolt in the ring means it is charging. The percent is no longer in it.",
 ];
 
 // ---------- Settings you may edit ----------
@@ -19,6 +22,7 @@ const V12_RED = 50;     // 12V battery below this reads red
 const V12_AMBER = 65;   // below this it reads amber
 const LEAF_EFF = 3.8;   // miles per kWh above which Home shows a leaf
 const QUIET = 0.14;     // how strongly the pills on Home show when they have nothing to report (0 = hidden, 1 = full)
+const DRIVE_FRESH_MIN = 10; // a report older than this no longer counts as driving
 const REFRESH_MIN = 15; // how often iOS is asked to refresh the widget
 // -------------------------------------------
 
@@ -125,6 +129,11 @@ function chargeText(d) {
 }
 // Charging time left, like "35 min" or "1h 20m". Empty when not charging.
 function timeLeft(d) { return d.charging === "on" ? hm(calcMins(d)).replace(/^0h (\d+)m$/, "$1 min") : ""; }
+// True if the car's last report says it is being driven and is recent. Kia only knows what the car last sent, so this can miss a drive.
+function isDriving(d) {
+  const t = d && d.driving ? Date.parse(d.updated) : NaN, m = (Date.now() - t) / 60000;
+  return m > -5 && m <= DRIVE_FRESH_MIN;
+}
 // What needs attention, most important first. Empty when all is well.
 function problems(d) {
   const v = num(d.v12), o = d.open || [], out = [];
@@ -607,10 +616,9 @@ function largeWidget(d) {
   return w;
 }
 
+// The size and ring of Apple's own battery circles, so it matches the ones next to it. No background disc, as those have none.
 function circularWidget(d) {
-  const w = new ListWidget();
-  w.addAccessoryWidgetBackground = true;
-  const soc = num(d.soc), lim = num(d.limit);
+  const w = new ListWidget(), D = 58 * RING_BOX / 200; // the ring itself is 58 points wide
   w.setPadding(0, 0, 0, 0);
   const v = w.addStack();
   v.layoutVertically();
@@ -618,101 +626,60 @@ function circularWidget(d) {
   const h = v.addStack();
   h.layoutHorizontally();
   h.addSpacer();
-  const img = h.addImage(circularImage(soc, lim, d.charging === "on"));
-  img.imageSize = new Size(64, 64);
+  const img = h.addImage(circularImage(num(d.soc), num(d.limit), d.charging === "on"));
+  img.imageSize = new Size(D, D);
   img.centerAlignImage();
   h.addSpacer();
   v.addSpacer();
   return w;
 }
 
-// Lock screen circle: thin battery ring, small car on top (filled while charging), battery % under it.
+// Lock Screen circle: battery ring around the car's silhouette. While charging, a bolt sits in a gap at the top of the ring.
+// Everything is placed on a 200 x 200 grid. The picture is a little larger, because the bolt sticks out at the top.
+const RING_BOX = 228;
+// The bolt, and the two ends of the ring next to it, from the inner edge to the outer edge.
+const RING_BOLT = [81.5,13.9,109.5,-13.0,101.9,6.0,118.5,6.0,89.5,35.0,97.6,13.9];
+const RING_RIGHT = [138.5,29.9,131.9,26.6,125.7,24.2,119.2,22.3,112.1,20.9,123.5,9.4,124.2,7.8,124.5,6.0,124.2,4.3,123.5,2.8,129.7,4.5,136.0,6.7,142.2,9.3,148.2,12.4];
+const RING_LEFT = [61.5,29.9,68.1,26.6,74.3,24.2,81.4,22.2,88.5,20.8,88.9,19.9,80.9,19.9,78.7,19.2,77.3,18.1,76.5,17.2,76.0,16.2,75.5,14.4,75.8,12.1,77.0,10.0,86.4,0.9,77.6,2.5,68.7,5.0,60.1,8.3,51.8,12.4];
 function circularImage(soc, lim, chg) {
-  const size = 200, lw = 10, dc = new DrawContext();
-  dc.size = new Size(size, size);
+  const lw = 20, r = 90, off = (RING_BOX - 200) / 2, dc = new DrawContext(); // the ring is a tenth of the width, like Apple's
+  dc.size = new Size(RING_BOX, RING_BOX);
   dc.opaque = false;
   dc.respectScreenScale = true;
-  const c = size / 2, r = (size - lw) / 2;
-  const arc = (p0, p1) => {
-    const n = Math.max(2, Math.round((p1 - p0) * 180));
-    const path = new Path();
-    for (let i = 0; i <= n; i++) {
-      const a = -Math.PI / 2 + 2 * Math.PI * (p0 + (p1 - p0) * i / n);
-      const pt = new Point(c + r * Math.cos(a), c + r * Math.sin(a));
-      if (i === 0) path.move(pt); else path.addLine(pt);
-    }
-    return path;
+  const at = (p, rad) => { const a = -Math.PI / 2 + 2 * Math.PI * p; return [100 + rad * Math.cos(a), 100 + rad * Math.sin(a)]; };
+  const arc = (a, b, rad) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) * 180)), out = []; for (let i = 0; i <= n; i++) out.push(at(a + (b - a) * i / n, rad)); return out; };
+  // The end cap: a half circle around the middle of the ring at p. dir is 1 at the end and -1 at the start.
+  const cap = (p, dir) => { const m = at(p, r), a0 = -Math.PI / 2 + 2 * Math.PI * p, out = []; for (let i = 1; i < 16; i++) { const a = a0 + Math.PI * i / 16 + (dir > 0 ? 0 : Math.PI); out.push([m[0] + lw / 2 * Math.cos(a), m[1] + lw / 2 * Math.sin(a)]); } return out; };
+  const pairs = (f) => f.reduce((o, v, i) => { if (i % 2) o[o.length - 1].push(v); else o.push([v]); return o; }, []);
+  const fill = (pts, color) => { const path = new Path(); pts.concat([pts[0]]).forEach((q, i) => { const pt = new Point(q[0] + off, q[1] + off); if (i) path.addLine(pt); else path.move(pt); }); dc.addPath(path); dc.setFillColor(color); dc.fillPath(); };
+  const E = 0.08, outer = r + lw / 2, inner = r - lw / 2;
+  // From the start to p. With the bolt, the ring starts and ends at the gap around it.
+  const part = (p, color) => {
+    const start = chg ? pairs(RING_RIGHT) : cap(0, -1), whole = chg && p > 1 - E;
+    if (chg) p = Math.max(p, E + 0.01);
+    if (!chg && p >= 1) { fill(arc(0, 1, outer).concat(arc(1, 0, inner)), color); return; }
+    fill(start.concat(arc(chg ? E : 0, whole ? 1 - E : p, outer), whole ? pairs(RING_LEFT).reverse() : cap(p, 1), arc(whole ? 1 - E : p, chg ? E : 0, inner)), color);
   };
-  dc.setLineWidth(lw);
-  dc.setStrokeColor(new Color("#ffffff", 0.3));
-  dc.addPath(arc(0, 0.999));
-  dc.strokePath();
   const p = Math.max(0, Math.min(1, soc !== null ? soc / 100 : 0));
-  if (p > 0.005) {
-    dc.addPath(arc(0, p));
-    dc.setStrokeColor(Color.white());
-    dc.strokePath();
+  part(1, new Color("#ffffff", 0.3));
+  if (p > 0.005) part(p, Color.white());
+  if (lim !== null && lim < 100 && lim / 100 > p + 0.02 && !(chg && lim / 100 > 1 - E)) { // the charge limit, until the battery reaches it
+    const h = 0.0053;
+    fill(arc(lim / 100 - h, lim / 100 + h, outer).concat(arc(lim / 100 + h, lim / 100 - h, inner)), Color.white());
   }
-  if (lim !== null && lim > 0 && lim < 100) {
-    const a = -Math.PI / 2 + 2 * Math.PI * (lim / 100);
-    const t = new Path();
-    t.move(new Point(c + (r - lw) * Math.cos(a), c + (r - lw) * Math.sin(a)));
-    t.addLine(new Point(c + (r + lw) * Math.cos(a), c + (r + lw) * Math.sin(a)));
-    dc.addPath(t);
-    dc.setLineWidth(5);
-    dc.setStrokeColor(Color.white());
-    dc.strokePath();
-  }
-  // Front view car with a bolt in the windshield. Outlined normally, filled while charging.
-  const sc = 0.7, y0 = 36;
-  const Tx = (x) => 100 + (x - 100) * sc, Ty = (y) => y0 + (y - 58) * sc;
-  const T = (x, y) => new Point(Tx(x), Ty(y));
-  const poly = (pts, rev, pa) => {
-    const q = rev ? pts.slice().reverse() : pts;
-    pa = pa || new Path();
-    pa.move(T(q[0][0], q[0][1]));
-    for (let k = 1; k < q.length; k++) pa.addLine(T(q[k][0], q[k][1]));
-    pa.addLine(T(q[0][0], q[0][1]));
-    return pa;
-  };
-  const rr = (x, y, w, h, rad) => {
-    const pts = [], cs = [[x + w - rad, y + rad, -90], [x + w - rad, y + h - rad, 0], [x + rad, y + h - rad, 90], [x + rad, y + rad, 180]];
-    cs.forEach((c) => { for (let a = 0; a <= 90; a += 30) { const t = (c[2] + a) * Math.PI / 180; pts.push([c[0] + rad * Math.cos(t), c[1] + rad * Math.sin(t)]); } });
-    return pts;
-  };
-  const dot = (cx, cy, rad) => { const pts = []; for (let a = 0; a < 360; a += 45) pts.push([cx + rad * Math.cos(a * Math.PI / 180), cy + rad * Math.sin(a * Math.PI / 180)]); return pts; };
-  dc.setFillColor(Color.white());
-  dc.setStrokeColor(Color.white());
-  if (chg) {
-    const car = new Path();
-    poly([[70, 96], [77, 70], [83, 61], [92, 58], [108, 58], [117, 61], [123, 70], [130, 96]], false, car);
-    poly([[80, 90], [85, 70], [90, 65], [110, 65], [115, 70], [120, 90]], true, car);
-    poly(rr(58, 88, 84, 32, 10), false, car);
-    poly(dot(70, 103, 5), true, car);
-    poly(dot(130, 103, 5), true, car);
-    dc.addPath(car);
-    dc.fillPath();
-  } else {
-    dc.setLineWidth(5);
-    const cab = new Path();
-    cab.move(T(72, 92)); cab.addLine(T(79, 68)); cab.addCurve(T(92, 58), T(82, 61), T(86, 58)); cab.addLine(T(108, 58)); cab.addCurve(T(121, 68), T(114, 58), T(118, 61)); cab.addLine(T(128, 92));
-    dc.addPath(cab); dc.strokePath();
-    const bod = new Path();
-    bod.addRoundedRect(new Rect(Tx(58), Ty(88), 84 * sc, 32 * sc), 8, 8);
-    dc.addPath(bod); dc.strokePath();
-    dc.fillEllipse(new Rect(Tx(65), Ty(98), 10 * sc, 10 * sc));
-    dc.fillEllipse(new Rect(Tx(125), Ty(98), 10 * sc, 10 * sc));
-  }
-  dc.fillRect(new Rect(Tx(66), Ty(120), 16 * sc, 11 * sc));
-  dc.fillRect(new Rect(Tx(118), Ty(120), 16 * sc, 11 * sc));
-  const bolt = poly([[106, 66], [93, 81], [100, 81], [96, 90], [109, 74], [102, 74]].map((b) => [101 + (b[0] - 101) * 1.2, 78 + (b[1] - 78) * 1.2]), false);
-  dc.addPath(bolt);
-  dc.fillPath();
-  dc.setTextAlignedCenter();
-  dc.setTextColor(Color.white());
-  dc.setFont(Font.boldSystemFont(50));
-  dc.drawTextInRect((soc !== null ? Math.round(soc) : "--") + "%", new Rect(0, 96, size, 62));
+  // Placed by its visual weight, not its edges: the front of the car is lower than the back.
+  logoCar(dc, off + 36.6, off + 64.7, 130);
+  if (chg) fill(pairs(RING_BOLT), Color.white());
   return dc.getImage();
+}
+// The silhouette of the car in the logo: outlines in 1/50 units on a 60.86 x 30.56 grid. The windows and wheels run the other way, so they are cut out.
+const LOGO_BODY = [[22,1185,22,1148,23,1143,27,1114,23,1101,19,1081,15,1059,12,1037,9,1014,6,990,4,966,3,942,1,917,0,892,0,867,0,842,1,817,2,792,3,766,5,741,7,716,9,692,12,667,16,644,20,620,24,597,28,575,34,551,40,533,44,522,48,514,55,498,60,489,69,475,79,461,93,443,127,404,141,387,275,213,281,206,288,199,296,191,303,184,316,173,332,160,340,155,355,145,373,136,397,123,423,111,449,100,484,86,518,74,536,68,571,57,605,48,623,43,657,35,692,28,726,23,760,18,795,13,829,10,881,7,920,5,996,3,1035,2,1113,0,1191,0,1268,1,1307,1,1383,3,1457,6,1493,8,1564,12,1633,17,1698,23,1759,30,1804,37,1831,42,1857,48,1882,54,1895,57,1919,64,1941,71,1953,75,1974,84,1985,88,2005,98,2016,104,2034,114,2099,155,2154,191,2224,237,2292,283,2372,339,2433,382,2452,396,2459,400,2465,403,2472,405,2487,409,2497,410,2530,415,2564,419,2597,425,2628,431,2645,435,2675,442,2706,451,2735,460,2750,465,2777,475,2792,482,2818,494,2832,501,2856,514,2871,525,2881,533,2888,539,2896,548,2906,560,2912,569,2917,579,2922,589,2926,597,2933,617,2939,636,2952,680,2957,697,2963,711,2970,725,2973,731,2981,742,2988,753,2996,765,3003,779,3009,792,3015,806,3020,819,3024,833,3028,847,3031,862,3034,877,3036,892,3038,908,3040,924,3042,960,3043,978,3043,1017,3042,1059,3040,1130,3040,1136,3038,1144,3035,1157,3032,1164,3029,1172,3023,1181,3016,1192,3008,1200,2998,1208,2991,1212,2984,1216,2975,1221,2968,1224,2960,1226,2945,1230,2928,1233,2921,1263,2919,1267,2909,1294,2907,1299,2894,1324,2892,1328,2877,1352,2874,1355,2856,1377,2852,1380,2832,1399,2829,1402,2807,1418,2802,1420,2779,1433,2774,1435,2750,1445,2744,1446,2719,1452,2714,1453,2688,1455,2682,1456,2657,1454,2651,1454,2626,1449,2620,1448,2596,1439,2591,1437,2567,1426,2562,1423,2540,1409,2536,1406,2515,1388,2512,1385,2493,1364,2490,1360,2474,1338,2471,1334,2457,1309,2455,1305,2444,1278,2443,1274,2435,1247,1623,1262,1622,1270,1612,1310,1600,1345,1584,1381,1581,1385,1563,1414,1560,1418,1540,1444,1536,1448,1513,1471,1509,1474,1481,1494,1452,1510,1446,1512,1416,1522,1384,1527,1377,1528,1345,1527,1314,1522,1307,1520,1277,1509,1248,1493,1243,1490,1218,1471,1214,1467,1191,1444,1188,1440,1167,1414,1165,1410,1147,1380,1145,1376,1128,1339,1116,1301,1108,1264,1102,1222,1102,1218,483,1189,480,1224,480,1229,473,1265,471,1269,461,1303,459,1308,444,1339,442,1344,424,1372,421,1376,400,1401,396,1406,370,1428,342,1446,336,1449,306,1461,275,1467,267,1468,236,1468,201,1461,170,1449,164,1446,139,1431,134,1427,108,1404,85,1378,82,1373,64,1345,62,1340,47,1309,45,1304,34,1270,33,1266,26,1230,25,1226,22,1189],[275,428,274,432,273,435,273,437,274,440,275,442,277,444,279,446,281,448,284,448,286,449,1097,469,1100,469,1102,468,1106,466,1108,464,1109,462,1110,460,1111,457,1111,453,1110,451,1056,313,1041,280,1030,259,1019,239,1013,230,1001,212,995,203,988,195,982,188,975,181,968,174,960,168,953,162,945,157,937,153,929,148,920,145,911,142,902,139,892,138,881,137,860,136,838,135,814,136,790,137,763,139,736,142,693,148,663,154,633,160,603,167,587,170,556,179,541,183,526,189,511,195,497,201,483,208,469,216,456,224,443,232,431,241,419,251,407,261,395,272,384,283,372,295,361,308,350,321,339,335,328,349,318,364,296,395],[1123,134,1121,134,1118,135,1116,137,1114,139,1113,141,1112,143,1111,146,1111,148,1111,151,1113,155,1130,181,1147,209,1158,228,1175,258,1185,278,1201,308,1220,349,1239,391,1246,401,1252,410,1258,417,1264,424,1269,427,1276,432,1281,435,1288,438,1297,441,1307,443,1317,444,1327,445,1339,446,2267,435,2271,435,2274,433,2276,431,2278,429,2280,426,2280,422,2279,418,2278,414,2275,411,2232,380,2203,358,2141,315,2077,272,2045,251,2012,230,1979,209,1945,189,1895,159,1892,158,1865,153,1838,149,1811,145,1755,138,1727,135,1667,130,1637,128,1574,125,1509,123,1476,123,1408,123,1374,123,1304,125,1269,126,1197,130],[362,1172,361,1157,360,1146,358,1135,356,1124,353,1113,349,1103,344,1090,339,1081,334,1072,329,1064,321,1054,314,1048,306,1040,298,1035,291,1031,284,1027,273,1024,265,1022,258,1022,250,1022,242,1023,234,1025,224,1028,216,1032,209,1037,200,1044,193,1050,187,1057,179,1067,174,1075,169,1084,163,1097,160,1103,157,1113,154,1124,152,1131,149,1149,148,1168,148,1187,149,1202,152,1221,154,1228,157,1238,160,1248,163,1255,167,1265,170,1271,177,1282,181,1287,187,1295,195,1304,200,1308,207,1313,212,1317,219,1321,226,1324,231,1326,242,1329,247,1329,255,1330,263,1329,268,1329,278,1326,284,1324,291,1321,298,1317,303,1313,310,1308,314,1304,319,1300,325,1292,331,1285,334,1279,339,1271,343,1265,348,1252,353,1238,356,1228,358,1221,361,1202,362,1183],[1496,1187,1495,1168,1492,1150,1490,1137,1486,1124,1482,1112,1478,1099,1470,1084,1464,1073,1458,1063,1448,1051,1441,1042,1433,1035,1427,1030,1421,1026,1412,1021,1406,1018,1400,1015,1391,1012,1382,1010,1375,1009,1369,1008,1359,1009,1350,1010,1343,1011,1337,1013,1328,1016,1318,1021,1310,1026,1304,1030,1298,1035,1290,1042,1283,1051,1273,1063,1267,1073,1259,1088,1253,1099,1247,1116,1244,1128,1241,1137,1239,1150,1237,1159,1235,1178,1235,1196,1235,1205,1236,1219,1237,1228,1239,1241,1240,1250,1244,1263,1247,1276,1250,1284,1255,1296,1259,1304,1262,1311,1269,1322,1278,1335,1283,1341,1290,1349,1298,1357,1304,1361,1310,1365,1318,1371,1324,1374,1331,1377,1337,1379,1343,1381,1350,1382,1359,1383,1369,1383,1375,1383,1382,1382,1388,1381,1394,1379,1403,1375,1412,1371,1418,1367,1424,1363,1433,1357,1443,1347,1448,1341,1456,1332,1464,1318,1468,1311,1474,1300,1478,1292,1482,1280,1487,1263,1490,1250,1492,1241,1494,1228,1495,1219,1496,1200]];
+function logoCar(dc, x, y, w) {
+  const k = w / 60.86 / 50, path = new Path();
+  LOGO_BODY.forEach((q) => { for (let i = 0; i <= q.length; i += 2) { const pt = new Point(x + q[i % q.length] * k, y + q[i % q.length + 1] * k); if (i) path.addLine(pt); else path.move(pt); } });
+  dc.addPath(path);
+  dc.setFillColor(Color.white());
+  dc.fillPath();
 }
 
 function rectangularWidget(d) {
@@ -871,7 +838,8 @@ function stageImage(d, W, H, o) {
   // Pills
   const lockC = locked ? P.green : P.red;
   const lt = locked ? "Locked" : "Unlocked";
-  const st = chg ? "Charging" + (d.eta ? " · " + d.eta : "") : plug ? "Plugged in" : "Unplugged";
+  const drv = !plug && isDriving(d);
+  const st = chg ? "Charging" + (d.eta ? " · " + d.eta : "") : plug ? "Plugged in" : drv ? "Driving · " + ago(d.updated) : "Unplugged";
   const stC = plug ? P.cyan : P.dim;
   const doorX = cx + cw * 0.28, doorY = cy + ch * 0.56;
   if (o.side) {
@@ -899,12 +867,12 @@ function stageImage(d, W, H, o) {
       { t: doors.length ? (doors.length === 1 ? "Door open" : doors.length + " doors open") : "Doors closed", c: doors.length ? P.red : P.dim, bad: doors.length > 0, f: dp },
       { t: lt, c: lockC, bad: true, f: [0.30, 0.40] },
       { t: tireBad ? "Low tire" : "Tires OK", c: tireBad ? P.red : P.dim, bad: tireBad, f: tp },
-      { t: st, c: plug ? P.cyan : P.dim, bad: plug, f: [0.92, 0.51] }
+      { t: st, c: plug || drv ? P.cyan : P.dim, bad: plug || drv, f: drv ? null : [0.92, 0.51] }
     ];
     if (swap && o.pills) col_.forEach((it, i) => {
       const y0 = (swap ? 58 : 78) + i * (ph + 4), ym = y0 + ph / 2, w = tw(it.t), x0 = 2 + w;
       const shown = it.bad, fd = shown ? 1 : QUIET; // nothing to report: barely there
-      if (shown) {
+      if (shown && it.f) { // Driving has no spot on the car to point to
         const [tx, ty] = P_(it.f[0], it.f[1]), ex = Math.max(x0 + 2, tx - Math.abs(ty - ym));
         dash(x0, ym, ex, ym, it.c, fd);
         if (Math.abs(ty - ym) > 0.5) dash(ex, ym, tx, ty, it.c, fd);
@@ -1429,6 +1397,7 @@ function kiaParse(j, targets) {
   let ct = g(V, "climate.airTemp.value");
   ct = ct === "LOW" ? 62 : ct === "HIGH" ? 82 : num(ct);
   const air = V.climate && (V.climate.airCtrl === true || V.climate.airCtrl === 1 || V.climate.airCtrl === "1");
+  const yes = (v) => v === true || v === 1 || v === "1" || v === "true";
   const data = {
     soc: nz(ev.batteryStatus, "unknown"),
     range: nz(dist.value, "unknown"),
@@ -1441,6 +1410,9 @@ function kiaParse(j, targets) {
     v12: nz(g(V, "batteryStatus.stateOfCharge"), "unknown"),
     lock: V.doorLock === true || V.doorLock === 1 ? "locked" : "unlocked",
     climate: air ? "heat_cool" : "off",
+    // On and not in Park. Seen on a real Niro EV: engine true and transCond false while driving, the opposite when parked.
+    // ign3 is no help: it can stay on in a parked car.
+    driving: yes(V.engine) && V.transCond !== undefined && V.transCond !== null && !yes(V.transCond),
     ctemp: ct,
     open: open,
     tires: Number(tp.all) === 1 ? "on" : "off",
@@ -1613,8 +1585,9 @@ function presetText(p) {
 }
 // mode: "heat", "cool" or "auto". preset, if given, is used in place of the saved settings.
 // Returns { result, mode, temp, outside, v12 }.
+// With skipDriving (calendar climate), result is "driving" and nothing is sent if the car is being driven.
 // With skipMild (automations only), result is "mild" and nothing is sent when it is mild outside and that setting is on.
-async function autoClimate(mode, cb, status, run, skipMild, preset) {
+async function autoClimate(mode, cb, status, run, skipMild, preset, skipDriving) {
   const s = getSet();
   if (preset) PRESET_KEYS.forEach((k) => { if (preset[k] !== undefined) s[k] = preset[k]; });
   if (run) s.run = run;
@@ -1624,6 +1597,7 @@ async function autoClimate(mode, cb, status, run, skipMild, preset) {
     let d0 = status;
     if (!d0) { try { d0 = await kiaStatus(); } catch (e) { d0 = savedStatus(); } }
     v12 = d0 ? d0.v12 : null;
+    if (skipDriving && isDriving(d0)) return { result: "driving", mode: m, temp: null, outside: null };
     outside = await outsideF(d0);
     const o = Math.round(outside);
     if (skipMild && s.mild && o >= s.mildLo && o <= s.mildHi) return { result: "mild", mode: m, temp: null, outside: outside };
@@ -2877,11 +2851,13 @@ async function headless(act, extra) {
       // Marked first so two runs cannot both start the car. Unmarked if the start fails, so the next run tries again.
       markDone(e.key);
       let r;
-      try { r = await autoClimate("auto", null, null, run, true); } catch (err) {
+      try { r = await autoClimate("auto", null, null, run, true, null, true); } catch (err) {
         unmarkDone(e.key);
         if (err && err.notElectric) { const s2 = getSet(); s2.calOn = false; putSet(s2); await out(err.message + " Calendar climate is now off."); return; } // told once, not on every run
         throw new Error(("could not start climate for " + e.title + ". " + String(err && err.message || err) + " " + v12Warning((savedStatus() || {}).v12)).trim()); }
       if (r.result === "failed") unmarkDone(e.key);
+      // No notification while driving. Not marked as done, so a later run can still start it if the car is parked in time.
+      if (r.result === "driving") { unmarkDone(e.key); Script.setShortcutOutput("Skipped climate for " + e.title + ". The car is being driven."); return; }
       if (r.result === "mild") { await out("Skipped climate for " + e.title + ". It's " + tempText(r.outside) + " outside."); return; }
       const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + tempText(r.temp);
       await out(r.result === "done" ? to + " for " + e.title + " ✓" : r.result === "failed" ? ("Kia says the car did not start " + doing + " for " + e.title + ". " + v12Warning(r.v12)).trim() : (to + " sent for " + e.title + ". No answer from the car yet. " + v12Warning(r.v12)).trim());
