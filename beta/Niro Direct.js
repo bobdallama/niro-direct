@@ -6,14 +6,12 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.6-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.6-beta.4"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Setup guide, under More: the steps for widgets, calendar climate, walk-away lock and Face ID in one place. It opens by itself after you first sign in.",
   "Importing the script again no longer leaves you with two to sort out. Open the new copy, and it offers to replace the old one.",
   "Home: pills with nothing to report fade into the background, so the ones that matter stand out.",
-  "Home shows Driving when the car's last report, up to 10 minutes old, says it is being driven.",
-  "Calendar climate doesn't start if a report like that says you are already driving.",
   "Lock Screen circle: a thicker ring the size of Apple's battery circles, with the car from the logo. A bolt in the ring means it is charging. The percent is no longer in it. If a Lock Screen widget still looks old after an update, remove it and add it again.",
   "The charging time left now comes from the car, so it is right on a fast charger too. Fast charges are no longer counted as home charging. It also shows the charging level, 1, 2 or 3.",
 ];
@@ -23,7 +21,6 @@ const V12_RED = 50;     // 12V battery below this reads red
 const V12_AMBER = 65;   // below this it reads amber
 const LEAF_EFF = 3.8;   // miles per kWh above which Home shows a leaf
 const QUIET = 0.14;     // how strongly the pills on Home show when they have nothing to report (0 = hidden, 1 = full)
-const DRIVE_FRESH_MIN = 10; // a report older than this no longer counts as driving
 const REFRESH_MIN = 15; // how often iOS is asked to refresh the widget
 // -------------------------------------------
 
@@ -156,11 +153,6 @@ function chargeText(d, brief) {
 }
 // Charging time left, like "35 min" or "1h 20m". Empty when not charging.
 function timeLeft(d) { return d.charging === "on" ? hm(calcMins(d)).replace(/^0h (\d+)m$/, "$1 min") : ""; }
-// True if the car's last report says it is being driven and is recent. Kia only knows what the car last sent, so this can miss a drive.
-function isDriving(d) {
-  const t = d && d.driving ? Date.parse(d.updated) : NaN, m = (Date.now() - t) / 60000;
-  return m > -5 && m <= DRIVE_FRESH_MIN;
-}
 // What needs attention, most important first. Empty when all is well.
 function problems(d) {
   const v = num(d.v12), o = d.open || [], out = [];
@@ -865,8 +857,7 @@ function stageImage(d, W, H, o) {
   // Pills
   const lockC = locked ? P.green : P.red;
   const lt = locked ? "Locked" : "Unlocked";
-  const drv = !plug && isDriving(d);
-  const st = chg ? chargingText(d) : plug ? "Plugged in" : drv ? "Driving · " + ago(d.updated) : "Unplugged";
+  const st = chg ? chargingText(d) : plug ? "Plugged in" : "Unplugged";
   const stC = plug ? P.cyan : P.dim;
   const doorX = cx + cw * 0.28, doorY = cy + ch * 0.56;
   if (o.side) {
@@ -894,13 +885,13 @@ function stageImage(d, W, H, o) {
       { t: doors.length ? (doors.length === 1 ? "Door open" : doors.length + " doors open") : "Doors closed", c: doors.length ? P.red : P.dim, bad: doors.length > 0, f: dp },
       { t: lt, c: lockC, bad: true, f: [0.30, 0.40] },
       { t: tireBad ? "Low tire" : "Tires OK", c: tireBad ? P.red : P.dim, bad: tireBad, f: tp },
-      { t: st, c: plug || drv ? P.cyan : P.dim, bad: plug || drv, f: drv ? null : [0.92, 0.51] }
+      { t: st, c: plug ? P.cyan : P.dim, bad: plug, f: [0.92, 0.51] }
     ];
     if (chg && timeLeft(d)) col_.push({ t: timeLeft(d) + " left", c: P.cyan, bad: true, f: null }); // on its own line, to stay clear of the car
     if (swap && o.pills) col_.forEach((it, i) => {
       const y0 = (swap ? 58 : 78) + i * (ph + 4), ym = y0 + ph / 2, w = tw(it.t), x0 = 2 + w;
       const shown = it.bad, fd = shown ? 1 : QUIET; // nothing to report: barely there
-      if (shown && it.f) { // Driving has no spot on the car to point to
+      if (shown && it.f) { // the time left has no spot on the car to point to
         const [tx, ty] = P_(it.f[0], it.f[1]), ex = Math.max(x0 + 2, tx - Math.abs(ty - ym));
         dash(x0, ym, ex, ym, it.c, fd);
         if (Math.abs(ty - ym) > 0.5) dash(ex, ym, tx, ty, it.c, fd);
@@ -1425,7 +1416,6 @@ function kiaParse(j, targets) {
   let ct = g(V, "climate.airTemp.value");
   ct = ct === "LOW" ? 62 : ct === "HIGH" ? 82 : num(ct);
   const air = V.climate && (V.climate.airCtrl === true || V.climate.airCtrl === 1 || V.climate.airCtrl === "1");
-  const yes = (v) => v === true || v === 1 || v === "1" || v === "true";
   const data = {
     soc: nz(ev.batteryStatus, "unknown"),
     range: nz(dist.value, "unknown"),
@@ -1439,9 +1429,6 @@ function kiaParse(j, targets) {
     v12: nz(g(V, "batteryStatus.stateOfCharge"), "unknown"),
     lock: V.doorLock === true || V.doorLock === 1 ? "locked" : "unlocked",
     climate: air ? "heat_cool" : "off",
-    // On and not in Park. Seen on a real Niro EV: engine true and transCond false while driving, the opposite when parked.
-    // ign3 is no help: it can stay on in a parked car.
-    driving: yes(V.engine) && V.transCond !== undefined && V.transCond !== null && !yes(V.transCond),
     ctemp: ct,
     open: open,
     tires: Number(tp.all) === 1 ? "on" : "off",
@@ -1614,9 +1601,8 @@ function presetText(p) {
 }
 // mode: "heat", "cool" or "auto". preset, if given, is used in place of the saved settings.
 // Returns { result, mode, temp, outside, v12 }.
-// With skipDriving (calendar climate), result is "driving" and nothing is sent if the car is being driven.
 // With skipMild (automations only), result is "mild" and nothing is sent when it is mild outside and that setting is on.
-async function autoClimate(mode, cb, status, run, skipMild, preset, skipDriving) {
+async function autoClimate(mode, cb, status, run, skipMild, preset) {
   const s = getSet();
   if (preset) PRESET_KEYS.forEach((k) => { if (preset[k] !== undefined) s[k] = preset[k]; });
   if (run) s.run = run;
@@ -1626,7 +1612,6 @@ async function autoClimate(mode, cb, status, run, skipMild, preset, skipDriving)
     let d0 = status;
     if (!d0) { try { d0 = await kiaStatus(); } catch (e) { d0 = savedStatus(); } }
     v12 = d0 ? d0.v12 : null;
-    if (skipDriving && isDriving(d0)) return { result: "driving", mode: m, temp: null, outside: null };
     outside = await outsideF(d0);
     const o = Math.round(outside);
     if (skipMild && s.mild && o >= s.mildLo && o <= s.mildHi) return { result: "mild", mode: m, temp: null, outside: outside };
@@ -2880,13 +2865,11 @@ async function headless(act, extra) {
       // Marked first so two runs cannot both start the car. Unmarked if the start fails, so the next run tries again.
       markDone(e.key);
       let r;
-      try { r = await autoClimate("auto", null, null, run, true, null, true); } catch (err) {
+      try { r = await autoClimate("auto", null, null, run, true); } catch (err) {
         unmarkDone(e.key);
         if (err && err.notElectric) { const s2 = getSet(); s2.calOn = false; putSet(s2); await out(err.message + " Calendar climate is now off."); return; } // told once, not on every run
         throw new Error(("could not start climate for " + e.title + ". " + String(err && err.message || err) + " " + v12Warning((savedStatus() || {}).v12)).trim()); }
       if (r.result === "failed") unmarkDone(e.key);
-      // No notification while driving. Not marked as done, so a later run can still start it if the car is parked in time.
-      if (r.result === "driving") { unmarkDone(e.key); Script.setShortcutOutput("Skipped climate for " + e.title + ". The car is being driven."); return; }
       if (r.result === "mild") { await out("Skipped climate for " + e.title + ". It's " + tempText(r.outside) + " outside."); return; }
       const doing = r.mode === "heat" ? "heating" : "cooling", to = (r.mode === "heat" ? "Heating" : "Cooling") + " to " + tempText(r.temp);
       await out(r.result === "done" ? to + " for " + e.title + " ✓" : r.result === "failed" ? ("Kia says the car did not start " + doing + " for " + e.title + ". " + v12Warning(r.v12)).trim() : (to + " sent for " + e.title + ". No answer from the car yet. " + v12Warning(r.v12)).trim());
