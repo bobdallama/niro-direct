@@ -6,7 +6,7 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.6-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.6-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Setup guide, under More: the steps for widgets, calendar climate, walk-away lock and Face ID in one place. It opens by itself after you first sign in.",
@@ -14,7 +14,8 @@ const WHATS_NEW = [
   "Home: pills with nothing to report fade into the background, so the ones that matter stand out.",
   "Home shows Driving when the car's last report, up to 10 minutes old, says it is being driven.",
   "Calendar climate doesn't start if a report like that says you are already driving.",
-  "Lock Screen circle: a thicker ring the size of Apple's battery circles, with the car from the logo. A bolt in the ring means it is charging. The percent is no longer in it.",
+  "Lock Screen circle: a thicker ring the size of Apple's battery circles, with the car from the logo. A bolt in the ring means it is charging. The percent is no longer in it. If a Lock Screen widget still looks old after an update, remove it and add it again.",
+  "The charging time left now comes from the car, so it is right on a fast charger too. Fast charges are no longer counted as home charging. It also shows the charging level, 1, 2 or 3.",
 ];
 
 // ---------- Settings you may edit ----------
@@ -111,18 +112,44 @@ function hm(mins) {
   if (m >= 1440) return Math.floor(m / 1440) + "d " + Math.round((m % 1440) / 60) + "h";
   return Math.floor(m / 60) + "h " + (m % 60) + "m";
 }
+// The rate the car reports while charging, in kW, or null.
+function chargeKw(d) { const kw = d.charging === "on" ? num(d.power) : null; return kw !== null && kw >= 0.5 ? kw : null; }
+const kwText = (kw) => (kw >= 10 ? Math.round(kw) : Math.round(kw * 10) / 10) + " kW";
+// The car's own estimate of the minutes left while charging, or null. It allows for charging slowing down.
+function carMins(d) { const m = d.charging === "on" ? num(d.mins) : null; return m !== null && m > 0 ? m : null; }
+// Charging faster than a home charger can. A 2022 Niro EV sends 0 as its rate, even at 41 kW, so the cable type decides, or the time left if there is none.
+function fastNow(d) {
+  if (d.charging !== "on") return false;
+  const kw = chargeKw(d), m = carMins(d), soc = num(d.soc), lim = num(d.limit);
+  if (kw !== null) return kw > FAST_KW;
+  if (Number(d.cable) > 0) return Number(d.cable) === 1;
+  return (m !== null && soc !== null && lim !== null && lim - soc >= 5 && (lim - soc) / 100 * getSet().packKwh / (m / 60) > FAST_KW);
+}
+// The limit that applies now: the fast charger (DC) one on a fast charger, else the home (AC) one.
+function limitNow(d) { const dc = num(d.limitDc); return dc !== null && fastNow(d) ? dc : num(d.limit); }
+// Charging level: 3 is known from the cable. 1 and 2 are told apart by the average power needed to reach the limit in the car's
+// own time left (about 1.2 kW against 7). 0 when it can't be told, such as close to the limit, where rounding spoils the math.
+function chargeLevel(d) {
+  if (d.charging !== "on") return 0;
+  if (fastNow(d)) return 3;
+  const m = carMins(d), soc = num(d.soc), lim = limitNow(d);
+  const kw = chargeKw(d) || (m !== null && soc !== null && lim !== null && lim - soc >= 5 ? (lim - soc) / 100 * getSet().packKwh / (m / 60) : null);
+  return kw === null ? 0 : kw > 2 ? 2 : 1;
+}
+const chargingText = (d) => "Charging" + (chargeLevel(d) ? " - Level " + chargeLevel(d) : "");
 function calcMins(d) {
   if (d.plug !== "on") return 0;
-  const soc = num(d.soc), lim = num(d.limit);
+  const soc = num(d.soc), lim = limitNow(d);
   if (soc === null || lim === null || soc >= lim) return 0;
-  const kw = num(d.power);
-  const rate = d.charging === "on" && kw !== null && kw >= 0.5 ? kw : getSet().chargerKw;
+  if (carMins(d) !== null) return carMins(d);
+  const rate = chargeKw(d) || getSet().chargerKw;
   return Math.max(5, Math.round(((lim - soc) / 100 * getSet().packKwh / rate * 60) / 5) * 5);
 }
-function chargeText(d) {
+// brief leaves out the level, for widgets.
+function chargeText(d, brief) {
   if (d.charging === "on") {
-    const t = hm(calcMins(d));
-    return "Charging" + (t ? " · " + t : "");
+    const t = timeLeft(d), kw = chargeKw(d);
+    return (brief ? "Charging" : chargingText(d)) + (kw !== null && !brief ? " · " + kwText(kw) : "") + (t ? " · " + t : "");
   }
   if (d.plug === "on") return "Plugged in";
   return "Unplugged";
@@ -335,8 +362,8 @@ function bigPercent(parent, soc, color, size) {
 }
 
 function statusLine(d) {
-  const lim = num(d.limit);
-  let t = chargeText(d);
+  const lim = limitNow(d);
+  let t = chargeText(d, true);
   if (lim !== null && (d.plug === "on" || d.charging === "on")) t += " to " + lim + "%";
   return t;
 }
@@ -368,7 +395,7 @@ function smallWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(12, 13, 10, 13);
-  const soc = num(d.soc), v = num(d.v12), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), v = num(d.v12), lim = limitNow(d), rng = num(d.range);
   const top = w.addStack();
   top.layoutHorizontally();
   top.centerAlignContent();
@@ -408,7 +435,7 @@ function mediumWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(10, 14, 10, 14);
-  const soc = num(d.soc), v = num(d.v12), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), v = num(d.v12), lim = limitNow(d), rng = num(d.range);
 
   const top = w.addStack();
   top.layoutHorizontally();
@@ -471,7 +498,7 @@ function smallCarWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(8, 12, 8, 12);
-  const soc = num(d.soc), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), lim = limitNow(d), rng = num(d.range);
   const row = w.addStack();
   row.layoutHorizontally();
   row.addSpacer();
@@ -500,7 +527,7 @@ function mediumCarWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(9, 14, 9, 14);
-  const soc = num(d.soc), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), lim = limitNow(d), rng = num(d.range);
   const top = w.addStack();
   top.layoutHorizontally();
   top.centerAlignContent();
@@ -550,7 +577,7 @@ function largeWidget(d) {
   const w = new ListWidget();
   background(w);
   w.setPadding(12, 14, 12, 14);
-  const soc = num(d.soc), v = num(d.v12), lim = num(d.limit), rng = num(d.range);
+  const soc = num(d.soc), v = num(d.v12), lim = limitNow(d), rng = num(d.range);
   const top = w.addStack();
   top.layoutHorizontally();
   top.centerAlignContent();
@@ -626,7 +653,7 @@ function circularWidget(d) {
   const h = v.addStack();
   h.layoutHorizontally();
   h.addSpacer();
-  const img = h.addImage(circularImage(num(d.soc), num(d.limit), d.charging === "on"));
+  const img = h.addImage(circularImage(num(d.soc), limitNow(d), d.charging === "on"));
   img.imageSize = new Size(D, D);
   img.centerAlignImage();
   h.addSpacer();
@@ -695,7 +722,7 @@ function rectangularWidget(d) {
   line(top, (soc !== null ? soc : "--") + "%", Font.boldSystemFont(17));
   top.addSpacer();
   line(top, (rng !== null ? Math.round(rng) : "--") + " mi", Font.semiboldSystemFont(14));
-  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, num(d.limit), Color.white(), W, 9, 16));
+  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, limitNow(d), Color.white(), W, 9, 16));
   bi.imageSize = new Size(W, 9);
   w.addSpacer(1);
   line(w, (d.lock === "locked" ? "Locked" : "Unlocked") + " · " + (d.charging === "on" ? "Charging" + (left ? " " + left : "") : chargeText(d)), Font.mediumSystemFont(11));
@@ -839,7 +866,7 @@ function stageImage(d, W, H, o) {
   const lockC = locked ? P.green : P.red;
   const lt = locked ? "Locked" : "Unlocked";
   const drv = !plug && isDriving(d);
-  const st = chg ? "Charging" + (d.eta ? " · " + d.eta : "") : plug ? "Plugged in" : drv ? "Driving · " + ago(d.updated) : "Unplugged";
+  const st = chg ? chargingText(d) : plug ? "Plugged in" : drv ? "Driving · " + ago(d.updated) : "Unplugged";
   const stC = plug ? P.cyan : P.dim;
   const doorX = cx + cw * 0.28, doorY = cy + ch * 0.56;
   if (o.side) {
@@ -869,6 +896,7 @@ function stageImage(d, W, H, o) {
       { t: tireBad ? "Low tire" : "Tires OK", c: tireBad ? P.red : P.dim, bad: tireBad, f: tp },
       { t: st, c: plug || drv ? P.cyan : P.dim, bad: plug || drv, f: drv ? null : [0.92, 0.51] }
     ];
+    if (chg && timeLeft(d)) col_.push({ t: timeLeft(d) + " left", c: P.cyan, bad: true, f: null }); // on its own line, to stay clear of the car
     if (swap && o.pills) col_.forEach((it, i) => {
       const y0 = (swap ? 58 : 78) + i * (ph + 4), ym = y0 + ph / 2, w = tw(it.t), x0 = 2 + w;
       const shown = it.bad, fd = shown ? 1 : QUIET; // nothing to report: barely there
@@ -886,7 +914,7 @@ function stageImage(d, W, H, o) {
 
 // Solid battery bar like the app: grey track, fill (amber under 20%, green while charging, white otherwise), limit tick and label.
 function solidBar(d, W, sym, note) {
-  const soc = num(d.soc), lim = num(d.limit), chg = d.charging === "on";
+  const soc = num(d.soc), lim = limitNow(d), chg = d.charging === "on";
   const k = 2, bh = 6, hasL = !!(lim && lim < 100), yo = sym && hasL ? 12 : 0, H = yo + bh + (note ? 18 : hasL ? 13 : 2); // a note needs room for letters that hang down
   const dc = new DrawContext();
   dc.size = new Size(W * k, H * k);
@@ -1069,7 +1097,7 @@ function largeStageWidget(d) {
   centered(w, stageImage(d, 300, 206, { fs: 12, ph: 22, soc: 52, bare: true, v12: true }), 300, 206);
   updateRow(w, d, 300);
   w.addSpacer(6);
-  const soc = num(d.soc), lim = num(d.limit);
+  const soc = num(d.soc), lim = limitNow(d);
   addSolidBar(w, d, 300);
   w.addSpacer(10);
   iconRow(w, d, 40, 300);
@@ -1402,6 +1430,7 @@ function kiaParse(j, targets) {
     soc: nz(ev.batteryStatus, "unknown"),
     range: nz(dist.value, "unknown"),
     plug: Number(ev.batteryPlugin) > 0 ? "on" : "off",
+    cable: nz(ev.batteryPlugin, "unknown"), // 1 is a fast charger, others are home cables
     charging: ev.batteryCharge === true || ev.batteryCharge === 1 || ev.batteryCharge === "1" ? "on" : "off",
     power: nz(ev.realTimePower, "unknown"),
     mins: nz(g(ev, "remainChargeTime.0.timeInterval.value"), "unknown"),
@@ -1905,7 +1934,7 @@ async function tableApp() {
     const red = d.tires === "on" || codes > 0 || (v !== null && v < V12_RED);
     foldSection("Car status", bad.length ? bad.join(" · ") : "No problems reported", bad.length ? col(red ? P.red : P.amber) : null, bad.length > 0); // opens by itself when something is wrong
     kv("Tires", tiresText(d), d.tires === "on" ? col(P.red) : null);
-    kv("Cable", d.charging === "on" ? "Charging" : d.plug === "on" ? "Plugged in" : "Unplugged", d.charging === "on" ? col(P.cyan) : null);
+    kv("Cable", d.charging === "on" ? chargingText(d) : d.plug === "on" ? "Plugged in" : "Unplugged", d.charging === "on" ? col(P.cyan) : null);
     kv("12V battery", v !== null ? Math.round(v) + "%" : "?", v === null ? null : v < V12_RED ? col(P.red) : v < V12_AMBER ? col(P.amber) : null);
     kv("Fault codes", String(d.dtc));
     const odo = num(d.odo) !== null ? Math.round(num(d.odo)).toLocaleString() + " mi" : "?", sv = num(d.service);
@@ -2349,7 +2378,7 @@ async function tableApp() {
     section("Setup guide", "You're signed in and ready to go. Everything below is optional, and you can come back here from More.");
     const goMore = (sec) => { openSecs[sec] = true; tab = "more"; build(); };
     setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
-    setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + "."));
+    setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again."));
     setting("Warm or cool the car before events", "Calendar climate is " + (getSet().calOn ? "on" : "off") + ". It needs two shortcuts.", null, () => goMore("Calendar climate"));
     setting("Lock when you walk away", "Uses a Shortcuts automation", null, () => goMore("Walk-away lock"));
     setting("Require Face ID", "Uses the iPhone's own app lock", null, () => note("Require Face ID", "Anyone holding your unlocked iPhone can open this app and unlock the car. To prevent that, use the iPhone's own app lock (iOS 18 or later):\n\n1. Go to your Home Screen.\n2. Touch and hold the Scriptable icon.\n3. Tap Require Face ID.\n\nThis locks all of Scriptable. Afterward, check that your widgets and automations still work."));
@@ -2554,7 +2583,7 @@ function readCharges() {
 function writeCharges(o) { const fm = FileManager.local(); fm.writeString(chargeLogPath(fm), JSON.stringify(o)); }
 // Adds one reading. Returns true when the log changed. Rises while parked at the same odometer reading are one charge.
 function addReading(log, d, s) {
-  const soc = num(d.soc), t = Date.parse(d.updated), odo = num(d.odo), kw = num(d.power);
+  const soc = num(d.soc), t = Date.parse(d.updated), odo = num(d.odo);
   if (soc === null || isNaN(t)) return false;
   const last = log.last, on = d.charging === "on" || d.plug === "on";
   if (last && t <= last.t) return false;
@@ -2564,7 +2593,7 @@ function addReading(log, d, s) {
   // Driving downhill can add a percent or two, so a small rise counts only if the cable was in.
   if (gain <= 0 || !(on || last.on || gain >= 3)) return true;
   const kwh = gain / 100 * s.packKwh, hours = (t - last.t) / 3600000, low = kwh * lowShare(last.t, t, kwh, s);
-  const fast = (d.charging === "on" && kw !== null && kw > FAST_KW) || kwh / hours > FAST_KW;
+  const fast = fastNow(d) || kwh / hours > FAST_KW;
   const c = log.list[log.list.length - 1];
   if (c && odo !== null && c.odo === odo && last.odo === odo) { c.t1 = t; c.to = soc; c.kwh += kwh; c.low = (c.low || 0) + low; c.fast = c.fast || fast; }
   else log.list.push({ t0: last.t, t1: t, from: last.soc, to: soc, kwh: kwh, low: low, odo: odo, fast: fast });
