@@ -32,7 +32,7 @@ Your Kia login and settings are kept in the iPhone's Keychain, not in the script
 New features are tried out in betas first. They get less testing, so something may not work. To get them, open **More** and turn on **Beta updates**. Turn it off there to go back to the regular version. Version 1.3 and older do not have this setting, so update to 1.5 first. Notes for each beta are in the [beta folder](beta).
 
 ## Android
-An early Android version is in the [android folder](android/README.md). It is an early test version for US and Canadian accounts, and its commands have not been tested on a real car yet.
+An early Android version is in the [android folder](android/README.md). It is an early test version for US and Canadian accounts, and its basic commands work on a real car.
 
 ## Versions
 Your version is at the bottom of **More**. If no version shows there, you have 1.0 or older.
