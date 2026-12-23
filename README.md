@@ -7,24 +7,33 @@ A native iPhone app and home-screen widgets for a Kia Niro EV (built around a 20
 **For the Niro EV only.** Please don't use this with the hybrid or plug-in hybrid. It hasn't been tested with them, and starting climate could run the gas engine, which is dangerous in a closed garage.
 
 ## Install
+You need an iPhone and a US Kia account with Kia Connect turned on. It takes about 5 minutes.
 1. Install **Scriptable** from the App Store.
-2. Get the script onto your iPhone:
-   - Open this page in Safari and tap `Niro Direct.scriptable`.
-   - Tap the download icon ("Download raw file"). If you don't see it, look in the ⋯ menu.
-   - Open the Files app, go to Downloads, and tap the file. If it doesn't open in Scriptable, press and hold it, tap Share, and pick Scriptable.
-   - Add it, and keep the name "Niro Direct".
+2. Copy this code. On GitHub, tap the copy button in its corner.
+   ```js
+   const r = new Request("https://raw.githubusercontent.com/bobdallama/niro-direct/main/Niro%20Direct.js");
+   const code = await r.loadString(), me = module.filename, to = me.replace(/[^/]+$/, "Niro Direct.js");
+   const ok = r.response.statusCode === 200 && /Script\.complete\(\);\s*$/.test(code);
+   let fm = FileManager.local();
+   if (fm.isFileStoredIniCloud(me)) fm = FileManager.iCloud();
+   if (ok) fm.writeString(to, code);
+   const a = new Alert();
+   a.title = ok ? "Niro Direct is installed" : "The download failed";
+   a.message = ok ? "Go back to your scripts and open Niro Direct." : "Nothing was changed. Try again later.";
+   a.addAction("OK");
+   await a.presentAlert();
+   if (ok && me !== to) fm.remove(me);
+   ```
+3. Open Scriptable, tap **+**, paste the code, and tap the play button. It downloads Niro Direct from this page, then removes itself.
+4. Go back to your list of scripts and open **Niro Direct**. Sign in with the same email and password as the Kia Access app. Kia texts or emails a one-time code; type it in. Your login lives only in your iPhone's Keychain.
+5. Name your car when asked. You can change it later under More.
 
-   **If that doesn't work:** open `Niro Direct.js` here, copy all of the code, tap + in Scriptable, paste it in, and name the script "Niro Direct".
-3. Run it. Sign in with the same email and password as the Kia Access app. Kia texts or emails a one-time code; type it in. Your login lives only in your iPhone's Keychain.
-4. Name your car when asked (changeable in More).
+**If that doesn't work:** open `Niro Direct.scriptable` here in Safari and tap the download icon ("Download raw file"; it may be in the ⋯ menu). In the Files app, go to Downloads and tap the file. If it doesn't open in Scriptable, press and hold it, tap Share, and pick Scriptable. Keep the name "Niro Direct".
 
 ## Update
-From version 1.3 on: open **More**, tap **Check for updates**, then **Install**. Close the app and open it again. The script keeps its name, so widgets and Shortcuts keep working. From version 1.5 on, the app also looks for a new version each time you open it and shows it on Home. Nothing installs until you tap it, and widgets and Shortcuts never check.
+Open **More**, tap **Check for updates**, then **Install**. Close the app and open it again. The app also looks for a new version each time you open it and shows it on Home. Nothing installs until you tap it, and widgets and Shortcuts never check.
 
-For 1.2 and older, or if that fails, update by hand. Scriptable does not replace a script when you import a new one. It adds a copy with a number after the name. To update:
-1. Import the new `Niro Direct.scriptable`.
-2. Delete the old "Niro Direct" and any other numbered copies. Keep only the new one.
-3. Rename the new one to exactly "Niro Direct", because widgets and Shortcuts find it by name. If one stops working, choose Niro Direct in it again.
+For version 1.2 and older, or if that fails, repeat steps 2 and 3 above. That replaces the old version and keeps the name, so widgets and Shortcuts keep working.
 
 Your Kia login and settings are kept in the iPhone's Keychain, not in the script, so they stay.
 
