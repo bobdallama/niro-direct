@@ -6,9 +6,11 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Climate stuck on: a report more than 30 minutes old now reads May be off by now. If Stop isn't confirmed, the app asks the car and only says it's off when the car does.",
+  "Battery use, under Charge, is now called Batteries and efficiency. Your history stays.",
   "Climate questions now say what will run. Start auto and presets list your defrost and seat settings. Start heat and Start cool send temperature only.",
   "The battery percent and bar turn teal while charging, otherwise green, amber or red, in the app and the widgets, and Start, Stop, Unlock and On are set to teal.",
   "A low 12V battery now gets its own warning on Home, with what it means.",
@@ -21,6 +23,8 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Climate: after a drive, does it ever show May be off by now? Tap Stop and note what the app says.",
+  "Charge, Batteries and efficiency: your earlier readings are still there.",
   "Start auto and each preset: the question lists the extras you have turned on.",
   "Home: are Start, Stop, Unlock and On teal or still blue? Check in light and dark mode.",
   "Signed out: choose Look around without a login, then sign in from there.",
@@ -243,8 +247,16 @@ function doorsText(d) {
 function tiresText(d) {
   return d.tires === "on" ? "Low pressure" : "OK";
 }
+// Climate that shows on in a report older than the longest run time has probably stopped since.
+const CLIM_STALE_MIN = 30;
+const climateOnNow = (d) => !!d.climate && ["off", "unknown", "unavailable"].indexOf(d.climate) === -1;
+// True if this is a report from the car made after a command sent at time t (a minute allowed for clock differences).
+const reportedSince = (d, t) => !d.offline && Date.parse(d.updated) > t - 60000;
+const climateStale = (d) => climateOnNow(d) && Date.now() - Date.parse(d.updated) > CLIM_STALE_MIN * 60000;
 function climateText(d) {
+  if (d.climateSaid === false) return "Unknown";
   if (d.climate === "off" || !d.climate) return "Off";
+  if (climateStale(d)) return "May be off by now";
   const t = num(d.ctemp);
   return "On" + (t !== null ? " · " + toUnit(t) + "°" : "");
 }
@@ -1103,7 +1115,7 @@ function iconRow(w, d, h, W) {
   // Outlined normally; filled when active (charging, climate running). The lock is always filled, green when locked and red otherwise, like the app.
   statusIcon(r, "bolt.fill", chg || plug ? P.cyan : P.dim, "charge", h, pw, chg);
   r.addSpacer(gap);
-  statusIcon(r, cool ? "snowflake" : "flame.fill", climOn ? climLook(d).color : P.dim, "pre", h, pw, climOn);
+  statusIcon(r, cool ? "snowflake" : "flame.fill", climOn ? climLook(d).color : P.dim, "pre", h, pw, climOn && !climateStale(d));
   r.addSpacer(gap);
   statusIcon(r, locked ? "lock.fill" : "lock.open.fill", bad ? P.red : P.green, "lock", h, pw, true);
   r.addSpacer(gap);
@@ -1183,7 +1195,7 @@ function buildWidget(d, family, style) {
 const COMMANDS = {
   chargeStart: { label: "Start charging", warn: "This wakes the car and uses a little 12V battery." },
   chargeStop: { label: "Stop charging", warn: "This wakes the car and uses a little 12V battery." },
-  climateOff: { label: "Stop climate", warn: "This wakes the car." },
+  climateOff: { label: "Stop climate", warn: "This wakes the car. If the stop isn't confirmed, the app also asks the car for fresh data, which uses a little 12V battery." },
   lock: { label: "Lock the car", warn: "This wakes the car." },
   unlock: { label: "Unlock the car", warn: "This wakes the car and leaves it unlocked.", destructive: true }
 };
@@ -1548,6 +1560,7 @@ function kiaParse(j, targets) {
     v12: nz(g(V, "batteryStatus.stateOfCharge"), "unknown"),
     lock: V.doorLock === true || V.doorLock === 1 ? "locked" : "unlocked",
     climate: air ? "heat_cool" : "off",
+    climateSaid: !!(V.climate && V.climate.airCtrl !== undefined), // false when the report says nothing about climate
     ctemp: ct,
     open: open,
     tires: Number(tp.all) === 1 ? "on" : "off",
@@ -1850,14 +1863,15 @@ async function tableApp() {
   };
   const runKiaRun = async (verb, label, send, want) => {
     try {
+      const sentAt = Date.now();
       setStatus("⏳ " + verb + "…");
       const res = await send((sec) => setStatus("⏳ " + verb + "… waiting for the car (" + sec + " s)"));
       if (res === "failed") { setStatus("✕ Kia reported that the car did not do it. " + v12Warning(d.v12)); return; }
-      if (res === "timeout") setStatus("The car has not answered yet. Checking what Kia has…");
+      if (res === "timeout" || res === "sent") setStatus("The car has not answered yet. Checking what Kia has…");
       else setStatus("✓ The car confirmed. Updating…");
       await sleep(4000); await refresh();
       if (want && !want()) { setStatus("Kia's data has not caught up. Checking again…"); await sleep(15000); await refresh(); }
-      setStatus(want && !want() ? "No change in Kia's data yet. The car may still be working." : "✓ Done: " + label);
+      setStatus(want && !want() ? "No change in Kia's data yet. The car may still be working." : res !== "done" && !reportedSince(d, sentAt) ? "Sent. The car has not answered yet." : "✓ Done: " + label);
       await sleep(6000); if (/^(✓ Done|No change)/.test(status)) { status = ""; build(); }
     } catch (e) { await fail(e); }
   };
@@ -1866,14 +1880,41 @@ async function tableApp() {
     const ls = getSet();
     if (key === "chargeStart" && ls.lowOn && !inLow(new Date(), ls)) c = Object.assign({}, c, { warn: "Your low rate starts at " + minClock(ls.lowFrom) + ", so this costs more now. " + c.warn });
     if (ASK.indexOf(key) >= 0 && !(await confirm(c.label + "?", c.warn + WAKE, c.label, c.destructive))) return;
-    const verb = { lock: "Locking", unlock: "Unlocking", chargeStart: "Starting charge", chargeStop: "Stopping charge", climateOff: "Stopping climate" }[key];
+    if (key === "climateOff") return stopClimate();
+    const verb = { lock: "Locking", unlock: "Unlocking", chargeStart: "Starting charge", chargeStop: "Stopping charge" }[key];
     const want = { lock: () => d.lock === "locked", unlock: () => d.lock !== "locked", chargeStart: () => d.charging === "on", chargeStop: () => d.charging !== "on", climateOff: () => !d.climate || d.climate === "off" }[key];
     await runKia(verb, c.label, KCMD[key], want);
+  };
+  const stopClimate = async () => {
+    const waiting = (what) => (sec) => setStatus("⏳ " + what + "… waiting for the car (" + sec + " s)");
+    const tryAction = async (run) => { try { return await run(); } catch (e) { console.log(String(e)); return "error"; } };
+    try {
+      const sentAt = Date.now();
+      setStatus("⏳ Stopping climate…");
+      const res = await tryAction(() => KCMD.climateOff(waiting("Stopping climate")));
+      if (res === "done") {
+        setStatus("✓ The car confirmed. Updating…");
+        await sleep(4000); await refresh();
+        if (climateOnNow(d)) { setStatus("Kia's data has not caught up. Checking again…"); await sleep(15000); await refresh(); }
+        setStatus(climateOnNow(d) ? "✓ Sent: Stop climate. No change in Kia's data yet." : "✓ Done: Stop climate");
+      } else {
+        // Kia's saved report may be old, so this once the car itself is asked. It is the only time Stop wakes it again.
+        setStatus("⏳ Stop wasn't confirmed. Asking the car…");
+        const woke = await tryAction(() => kiaAction("rems/rvs", "POST", { requestType: 0 }, waiting("Asking the car")));
+        await sleep(4000); await refresh();
+        const fresh = woke === "done" && reportedSince(d, sentAt); // an older report can't pass as the car's answer
+        setStatus(!fresh ? "✕ Couldn't confirm. The car didn't answer with newer data, so climate may be on or off."
+          : d.climateSaid === false ? "✕ The car answered, but didn't say whether climate is on."
+          : climateOnNow(d) ? "✕ The car says climate is still on. " + v12Warning(d.v12) : "✓ Climate is off. The car just said so.");
+      }
+      await sleep(8000); if (/^[✓✕]/.test(status)) { status = ""; build(); }
+    } catch (e) { await fail(e); }
   };
   const startClimateRun = async (temp, label, skipAsk, mode) => {
     if (mode) climModeSet(mode);
     if (!skipAsk && !(await confirm("Start climate at " + tempText(temp) + "?", "This runs climate from the high-voltage battery for " + RUN() + " minutes." + WAKE, "Start", false))) return;
-    await runKia("Starting climate at " + tempText(temp), label, (cb) => kiaAction("rems/start", "POST", kiaClimateBody(temp, RUN()), cb), () => d.climate && d.climate !== "off");
+    const sentAt = Date.now();
+    await runKia("Starting climate at " + tempText(temp), label, (cb) => kiaAction("rems/start", "POST", kiaClimateBody(temp, RUN()), cb), () => climateOnNow(d) && reportedSince(d, sentAt));
   };
   const RUN = () => getSet().run || 10;
   const doKiaRun = async (name, q, title, msg, ask) => {
@@ -1888,6 +1929,7 @@ async function tableApp() {
       let info = null;
       const res = await autoClimate(q && q.mode || "auto", (sec) => setStatus("⏳ " + title + "… waiting for the car (" + sec + " s)"), null, null, false, q && q.preset).then((r) => { info = r; return r.result; });
       if (res === "failed") { setStatus("✕ Kia reported that the car did not start. " + v12Warning(d.v12)); return; }
+      if (res === "timeout" || res === "sent") { setStatus("Sent. The car has not answered yet."); return; }
       setStatus("✓ Started " + info.mode + " at " + tempText(info.temp) + (info.outside !== null ? " (" + tempText(info.outside) + " outside). Updating…" : ". Updating…"));
       await sleep(4000); await refresh();
       setStatus("✓ Done: " + title + " (" + info.mode + ")"); await sleep(6000); if (/^✓ Done/.test(status)) { status = ""; build(); }
@@ -2153,7 +2195,7 @@ async function tableApp() {
       add(r); r.backgroundColor = col(P.red, 0.18);
     }
     nav("bolt", chIc.color, chIc.filled, "Charge", chargeText(d), "charge", chOn ? "Stop" : "Start", () => doCmd(chOn ? "chargeStop" : "chargeStart"));
-    nav(climLook(d).kind, climLook(d).color, climOn, "Climate", climateText(d) + outsideText(), "pre", climOn ? "Stop" : "Start", () => climOn ? doCmd("climateOff") : doKia("auto", { mode: "auto" }, "Start auto climate", "This runs climate from the high-voltage battery.", true));
+    nav(climLook(d).kind, climLook(d).color, climOn && !climateStale(d), "Climate", climateText(d) + outsideText(), "pre", climOn ? "Stop" : "Start", () => climOn ? doCmd("climateOff") : doKia("auto", { mode: "auto" }, "Start auto climate", "This runs climate from the high-voltage battery.", true));
     nav(locked ? "lock" : "unlock", locked ? P.green : P.red, !locked, "Lock", locked ? "Locked" : "Unlocked", "lock", locked ? "Unlock" : "Lock", () => doCmd(locked ? "unlock" : "lock"));
     loadOutside();
     const calOn = !!d.auto && d.auto.calOn === "on";
@@ -2292,7 +2334,7 @@ async function tableApp() {
   let useDays = 7;
   const batteryUse = () => {
     const e = eff(), pack = getSet().packKwh;
-    foldSection("Battery use", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > LEAF_EFF ? col(P.green) : null);
+    foldSection("Batteries and efficiency", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > LEAF_EFF ? col(P.green) : null);
     if (!folded) {
       const list = readBattery(), now = Date.now(), from = now - useDays * 86400000, u = battUse(list, pack, from, Infinity);
       const chart = (title, k, value, color) => {
@@ -2311,7 +2353,7 @@ async function tableApp() {
         try { const r = await DocumentPicker.exportString(batteryText(list, pack, new Date()), "Niro battery log.txt"); setStatus(r && r.length ? "✓ Battery log saved" : ""); }
         catch (err) { setStatus("The battery log was not saved."); }
       });
-      setting("How this works", "What the numbers mean", null, () => note("Battery use", "Each time the app or a widget gets a new reading from Kia, it notes both battery levels, the odometer and the range. Readings only come when the car reports to Kia, so there can be gaps.\n\nEfficiency is miles driven divided by battery used, over about the last 100 miles. It assumes a " + pack + " kWh battery and includes climate and energy lost while parked, so it can be lower than the car's own number. Stretches where the car may have charged are left out.\n\nHome shows a leaf above " + LEAF_EFF + " mi/kWh. The 12V number is a charge level, not volts. Nothing leaves this iPhone unless you save the file."));
+      setting("How this works", "What the numbers mean", null, () => note("Batteries and efficiency", "Each time the app or a widget gets a new reading from Kia, it notes both battery levels, the odometer and the range. Readings only come when the car reports to Kia, so there can be gaps.\n\nEfficiency is miles driven divided by battery used, over about the last 100 miles. It assumes a " + pack + " kWh battery and includes climate and energy lost while parked, so it can be lower than the car's own number. Stretches where the car may have charged are left out.\n\nHome shows a leaf above " + LEAF_EFF + " mi/kWh. The 12V number is a charge level, not volts. Nothing leaves this iPhone unless you save the file."));
       if (list.length) setting("Clear battery log", "Deletes these readings from this iPhone", col(P.red), async () => {
         if (!(await confirm("Clear the battery log?", "This cannot be undone.", "Clear", true))) return;
         writeBattery([]); effKey = ""; setStatus("✓ Battery log cleared");
@@ -2372,9 +2414,9 @@ async function tableApp() {
     const climOn = !!d.climate && ["off", "unknown", "unavailable"].indexOf(d.climate) === -1;
     const a = autoView(d.auto);
     homeBtn();
-    if (climOn) act(climLook(d).kind, climLook(d).color, true, "Stop climate", climateText(d), () => doCmd("climateOff"));
-    else {
-      act("heat", P.amber, false, "Climate is off", "Choose how to start it below", () => {});
+    if (climOn) act(climLook(d).kind, climLook(d).color, !climateStale(d), "Stop climate", climateText(d), () => doCmd("climateOff"));
+    if (!climOn || climateStale(d)) {
+      if (!climOn) act("heat", P.amber, false, d.climateSaid === false ? "Climate unknown" : "Climate is off", "Choose how to start it below", () => {});
       const a0 = a || {};
       btn("Start heat", "Runs " + RUN() + " minutes", col(P.amber), async () => {
         const t = await askTemp("Start heat", "Confirm the temperature. Runs " + RUN() + " minutes from the high-voltage battery. No defrost or seat heat. Start auto and presets add them." + WAKE, a0.heatTemp || 72);
@@ -2402,7 +2444,7 @@ async function tableApp() {
       const lim = unitRange(lo, hi), b = base || 0;
       stepper(label, toUnit(b + a[k]), tempUnit(), 1, lim[0], lim[1], (v) => save(k, label, fromUnit(v) - b, v + tempUnit()));
     };
-    if (!climOn) presetRows();
+    if (!climOn || climateStale(d)) presetRows();
     stepper("Run time", a.run, " min", 1, 1, 30, (v) => save("run", "Run time", v, v + " min"));
     foldSection("Auto settings", "Heat " + tempText(a.heatTemp) + " · Cool " + tempText(a.coolTemp));
     at("heatTemp", "Heat temperature", 62, 82);
