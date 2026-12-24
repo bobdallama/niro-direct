@@ -6,11 +6,11 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Climate questions now say what will run. Start auto and presets list your defrost and seat settings. Start heat and Start cool send temperature only.",
-  "The battery bar is green, amber or red like the percent, and Start, Stop, Unlock and On are set to teal.",
+  "The battery percent and bar turn teal while charging, otherwise green, amber or red, in the app and the widgets, and Start, Stop, Unlock and On are set to teal.",
   "A low 12V battery now gets its own warning on Home, with what it means.",
   "New here? You can look around with a made-up car before signing in.",
   "Extra data (testing), under More, Update car data: shows more of what Kia sends, such as the Kia Connect dates. Nothing on it wakes the car.",
@@ -222,8 +222,10 @@ if (IS_LIGHT) {
 }
 const FGH = IS_LIGHT ? "#14181d" : "#ffffff";
 const col = (h, a) => (a === undefined ? new Color(h) : new Color(h, a));
-function socColor(soc) {
+// The color of the percent and its bar: teal while charging (when the reading d is given), else by level.
+function socColor(soc, d) {
   if (soc === null) return col(P.dim);
+  if (d && d.charging === "on") return col(P.cyan);
   if (soc <= 20) return col(P.red);
   if (soc <= 40) return col(P.amber);
   return col(P.green);
@@ -449,12 +451,12 @@ function smallWidget(d) {
     im.tintColor = d.lock === "locked" ? col(P.dim) : col(P.amber);
   }
   w.addSpacer(2);
-  bigPercent(w, soc, socColor(soc), 42);
+  bigPercent(w, soc, socColor(soc, d), 42);
   const rg = w.addText(rng !== null ? Math.round(rng) + " mi" : "-- mi");
   rg.font = Font.semiboldSystemFont(14);
   rg.textColor = col(P.text);
   w.addSpacer(5);
-  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc), 118, 14));
+  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc, d), 118, 14));
   bi.imageSize = new Size(118, 14);
   w.addSpacer(3);
   const st = w.addText(statusLine(d));
@@ -492,7 +494,7 @@ function mediumWidget(d) {
   body.layoutHorizontally();
   const left = body.addStack();
   left.layoutVertically();
-  const bp = bigPercent(left, soc, socColor(soc), 36);
+  const bp = bigPercent(left, soc, socColor(soc, d), 36);
   bp.addSpacer(6);
   const rg = bp.addText(rng !== null ? Math.round(rng) + " mi" : "-- mi");
   rg.font = Font.semiboldSystemFont(13);
@@ -503,7 +505,7 @@ function mediumWidget(d) {
   st.lineLimit = 1;
   st.minimumScaleFactor = 0.7;
   left.addSpacer(4);
-  const bi = left.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc), 116, 14));
+  const bi = left.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc, d), 116, 14));
   bi.imageSize = new Size(116, 14);
   body.addSpacer();
 
@@ -544,13 +546,13 @@ function smallCarWidget(d) {
   addCar(row, 112);
   row.addSpacer();
   w.addSpacer(2);
-  const big = bigPercent(w, soc, socColor(soc), 30);
+  const big = bigPercent(w, soc, socColor(soc, d), 30);
   big.addSpacer(6);
   const rg = big.addText(rng !== null ? Math.round(rng) + " mi" : "-- mi");
   rg.font = Font.semiboldSystemFont(13);
   rg.textColor = col(P.text);
   w.addSpacer(3);
-  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc), 120, 12));
+  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc, d), 120, 12));
   bi.imageSize = new Size(120, 12);
   w.addSpacer(3);
   const st = w.addText(statusLine(d) + " · " + (d.lock === "locked" ? "Locked" : "Unlocked"));
@@ -585,7 +587,7 @@ function mediumCarWidget(d) {
   body.centerAlignContent();
   const left = body.addStack();
   left.layoutVertically();
-  const bp = bigPercent(left, soc, socColor(soc), 36);
+  const bp = bigPercent(left, soc, socColor(soc, d), 36);
   bp.addSpacer(6);
   const rg = bp.addText(rng !== null ? Math.round(rng) + " mi" : "-- mi");
   rg.font = Font.semiboldSystemFont(13);
@@ -596,7 +598,7 @@ function mediumCarWidget(d) {
   st.lineLimit = 1;
   st.minimumScaleFactor = 0.7;
   left.addSpacer(4);
-  const bi = left.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc), 130, 14));
+  const bi = left.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc, d), 130, 14));
   bi.imageSize = new Size(130, 14);
   body.addSpacer();
   addCar(body, 142);
@@ -636,7 +638,7 @@ function largeWidget(d) {
   hero.addSpacer();
   const rt = hero.addStack();
   rt.layoutVertically();
-  bigPercent(rt, soc, socColor(soc), 44);
+  bigPercent(rt, soc, socColor(soc, d), 44);
   const rg = rt.addText(rng !== null ? Math.round(rng) + " mi" : "-- mi");
   rg.font = Font.semiboldSystemFont(15);
   rg.textColor = col(P.text);
@@ -645,7 +647,7 @@ function largeWidget(d) {
   st.textColor = statusColor(d);
   st.lineLimit = 2;
   w.addSpacer(8);
-  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc), 301, 16));
+  const bi = w.addImage(barImage(soc !== null ? soc / 100 : 0, lim, socColor(soc, d), 301, 16));
   bi.imageSize = new Size(301, 16);
   w.addSpacer(8);
 
@@ -878,7 +880,7 @@ function stageImage(d, W, H, o) {
   const sTxt0 = soc !== null ? String(soc) : "--";
   const sx = swap ? W - 2 - (sTxt0.length * ss * 0.6 + 28) : 2, sy = o.side ? 2 : (o.bare ? 0 : -5);
   dc.setTextAlignedLeft && dc.setTextAlignedLeft();
-  dc.setFont(Font.boldSystemFont(ss * k)); dc.setTextColor(socColor(soc));
+  dc.setFont(Font.boldSystemFont(ss * k)); dc.setTextColor(socColor(soc, d));
   const sTxt = soc !== null ? String(soc) : "--";
   dc.drawTextInRect(sTxt, R(sx, sy, ss * 2.2, ss * 1.2));
   dc.setFont(Font.boldSystemFont(ss * 0.42 * k)); dc.setTextColor(col(P.dim));
@@ -970,9 +972,9 @@ function stageImage(d, W, H, o) {
   return dc.getImage();
 }
 
-// Solid battery bar like the app: grey track, fill (amber under 20%, green while charging, white otherwise), limit tick and label.
-function solidBar(d, W, sym, note, levels) {
-  const soc = num(d.soc), lim = limitNow(d), chg = d.charging === "on";
+// Solid battery bar like the app: grey track, fill in the color of the percent, limit tick and label.
+function solidBar(d, W, sym, note) {
+  const soc = num(d.soc), lim = limitNow(d);
   const k = 2, bh = 6, hasL = !!(lim && lim < 100), yo = sym && hasL ? 12 : 0, H = yo + bh + (note ? 18 : hasL ? 13 : 2); // a note needs room for letters that hang down
   const dc = new DrawContext();
   dc.size = new Size(W * k, H * k);
@@ -987,8 +989,7 @@ function solidBar(d, W, sym, note, levels) {
     const f = new Path();
     f.addRoundedRect(R(0, yo, Math.max(fw, bh), bh), bh / 2 * k, bh / 2 * k);
     dc.addPath(f);
-    // levels: green, amber or red by the same limits as the percent number
-    dc.setFillColor(levels ? socColor(soc) : soc !== null && soc < 20 ? col(P.amber) : chg ? col(P.cyan) : new Color(FGH, 0.82));
+    dc.setFillColor(socColor(soc, d)); // the same color as the percent number
     dc.fillPath();
   }
   if (lim && lim < 100) {
@@ -1120,7 +1121,7 @@ function smallStageWidget(d) {
   top.layoutHorizontally();
   top.bottomAlignContent();
   top.size = new Size(122, 32);
-  bigPercent(top, soc, socColor(soc), 28);
+  bigPercent(top, soc, socColor(soc, d), 28);
   top.addSpacer();
   const rg = top.addText(rng !== null ? Math.round(rng) + " mi" : "-- mi");
   rg.font = Font.semiboldSystemFont(14);
@@ -1774,7 +1775,7 @@ async function demoApp() {
   const hr = new UITableRow(); hr.height = 180;
   hr.addImage(stageImage(car, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: "Made-up car", subtitle: "Sample data", pills: true })).centerAligned();
   add(hr);
-  const bar = solidBar(car, 340, undefined, "Sample data", true), br = new UITableRow();
+  const bar = solidBar(car, 340, undefined, "Sample data"), br = new UITableRow();
   br.height = bar.h + 20; br.addImage(bar.img).centerAligned(); add(br);
   item("Charge", "Unplugged", null, about("Signed in, you can start and stop charging, set charge limits and see charging history."));
   item("Climate", "Off", null, about("Signed in, you can heat or cool the car, save presets and start climate before calendar events."));
@@ -2065,7 +2066,7 @@ async function tableApp() {
     const ic = hr.addImage(stageImage(d, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: inImg ? CAR_NAME : "", subtitle: subT, pills: isHome, leaf: isHome && eff() && eff().eff > LEAF_EFF ? eff().eff.toFixed(1) + " mi/kWh" : "" }));
     ic.centerAligned();
     add(hr);
-    const b = solidBar(d, 340, undefined, inImg ? "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "") : "", true);
+    const b = solidBar(d, 340, undefined, inImg ? "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "") : "");
     const br = new UITableRow(); br.height = b.h + 20; // with less room some iPhones shrink the whole bar
     br.addImage(b.img).centerAligned();
     add(br);

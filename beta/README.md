@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 1.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 2.** It has everything in 1.6, the regular version, plus the changes below.
 
 ## Install
 **If your version has Beta updates under More:** turn it on there, then tap **Install**.
@@ -14,7 +14,7 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Testers: please check (1.8 beta 1)
+## Testers: please check (1.8 beta 2)
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
 - [ ] Start auto and each preset: the question lists the extras you turned on.
 - [ ] Home: are Start, Stop, Unlock and On teal or still blue?
@@ -31,6 +31,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.2**: The battery percent turns teal while charging, in the app and the widgets, and the Home bar is teal again. The medium and large widget bars now match the percent too.
 - **1.8-beta.1**: Climate questions list what will run. The battery bar is green, amber or red like the percent, and the Start, Stop, Unlock and On links are set to teal. A low 12V battery gets its own warning on Home. You can look around with a made-up car before signing in.
 - **1.7-beta.5**: Extra data (testing), under More, Update car data, shows more of what Kia sends, such as the Kia Connect dates. It does not wake the car.
 - **1.7-beta.4**: **NEW: multiple cars**, off until you turn it on under More, Car and display. Not yet tried on a real two-car account. Also fixes. Calendar climate no longer starts for an event already under way. The charging notification is kept when a fast charge slows near the end, and can be turned off while offline. The time left counts down between the car's reports. An expired session renews itself in one more case. A mistyped password no longer replaces a working one, and switching accounts or signing out clears the previous car's data.
