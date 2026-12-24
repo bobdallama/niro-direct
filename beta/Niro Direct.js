@@ -6,11 +6,11 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.7-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.7-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Charging notification, under More, Charging: tells you when charging should be about done, going by the car's own estimate. Choose fast charging only, or all charging. Off until you turn it on.",
-  "Car model, under More, Car and display: choose 2023 and later to see the redesigned Niro EV in the app and the widgets.",
+  "Car model, under More, Car and display: choose 2023 and later to see the redesigned Niro EV in the app and the widgets, in Kia's seven colors for it.",
 ];
 
 // ---------- Settings you may edit ----------
@@ -731,10 +731,15 @@ function inlineWidget(d) {
 // ---------- Widgets in the same look as the app: side-view car, pills on it, battery bar, buttons ----------
 const KEY_CARCOLOR = "niro_car_color";
 const CAR_COLORS = [["white", "Snow White Pearl", "#f1f2f7"], ["black", "Aurora Black Pearl", "#2a2d33"], ["graphite", "Graphite Gray", "#6a6f77"], ["steel", "Steel Gray", "#9aa1aa"], ["blue", "Gravity Blue", "#3f7ac4"], ["red", "Runway Red", "#d33a46"]];
-function carColorId() {
-  try { const v = Keychain.contains(KEY_CARCOLOR) ? Keychain.get(KEY_CARCOLOR) : "white"; return CAR_B64S[v] ? v : "white"; } catch (e) { return "white"; }
+// The 2023 and later colors. The keys are the same where the paint is close, so a saved choice carries over.
+const CAR_COLORS_2023 = [["white", "Snow White Pearl", "#f1f2f7"], ["black", "Aurora Black Pearl", "#2a2d33"], ["graphite", "Interstellar Gray", "#6a6f77"], ["steel", "Steel Gray", "#9aa1aa"], ["blue", "Mineral Blue", "#3f7ac4"], ["red", "Runway Red", "#d33a46"], ["green", "Cityscape Green", "#6a7b6e"]];
+const carColors = (model) => (model === "2023" ? CAR_COLORS_2023 : CAR_COLORS);
+// The saved color, or white if this model doesn't come in it. The saved choice itself stays, for switching back.
+function carColorId(model) {
+  const v = kcGet(KEY_CARCOLOR);
+  return carColors(model || carModelId()).some((c) => c[0] === v) ? v : "white";
 }
-function carColorName() { const id = carColorId(); for (const c of CAR_COLORS) if (c[0] === id) return c[1]; return "Snow White Pearl"; }
+function carColorName() { const id = carColorId(); return carColors(carModelId()).find((c) => c[0] === id)[1]; }
 // The 2019 to 2022 pictures are in this script. The 2023 ones are downloaded once, when chosen, and kept in a file on this iPhone.
 const CAR_MODELS = [["2019", "2019 to 2022"], ["2023", "2023 and later"]];
 const carModelId = () => (getSet().carModel === "2023" ? "2023" : "2019");
@@ -753,7 +758,7 @@ let sideCache = null, sideCacheId = "";
 function sideImg() {
   const id = carModelId() + carColorId();
   if (!sideCache || sideCacheId !== id) {
-    try { sideCache = (carModelId() === "2023" && savedCar(carColorId())) || Image.fromData(Data.fromBase64String(CAR_B64S[carColorId()])); sideCacheId = id; } catch (e) { sideCache = null; }
+    try { sideCache = (carModelId() === "2023" && savedCar(carColorId())) || Image.fromData(Data.fromBase64String(CAR_B64S[carColorId("2019")])); sideCacheId = id; } catch (e) { sideCache = null; }
   }
   return sideCache;
 }
@@ -2364,16 +2369,19 @@ async function tableApp() {
     try { await getCar(carColorId()); sideCache = null; carMissing = false; } catch (e) { carMissing = true; }
     build();
   };
-  const pickCar = async (model, color, done) => {
+  // color is only saved when it was picked, so changing the model keeps it.
+  const pickCar = async (model, picked, done) => {
     try {
+      const color = picked || carColorId(model);
       if (model === "2023" && !savedCar(color)) { setStatus("Getting the car picture…"); await getCar(color); }
       const s = getSet(); s.carModel = model; putSet(s);
-      Keychain.set(KEY_CARCOLOR, color); sideCache = null; carMissing = false; setStatus(done);
+      if (picked) Keychain.set(KEY_CARCOLOR, picked);
+      sideCache = null; carMissing = false; setStatus(done);
     } catch (e) { setStatus(""); await fail(e); }
   };
   const pickModel = async () => {
     const i = await choose("Car model", "This only changes the picture. The 2023 one is downloaded from this app's GitHub page once, then kept on this iPhone.", CAR_MODELS.map((m) => m[1]));
-    if (i >= 0) await pickCar(CAR_MODELS[i][0], carColorId(), "✓ Car model: " + CAR_MODELS[i][1]);
+    if (i >= 0) await pickCar(CAR_MODELS[i][0], null, "✓ Car model: " + CAR_MODELS[i][1]);
   };
   const swatch = (hex) => {
     const dc = new DrawContext(); dc.size = new Size(240, 117); dc.opaque = false; dc.respectScreenScale = false;
@@ -2386,7 +2394,7 @@ async function tableApp() {
     btn("← Back to settings", "", null, () => { tab = "more"; build(); });
     section("Car color", "Shown in this app and on the widgets. Widgets update the next time iOS redraws them.");
     const cur = carColorId();
-    CAR_COLORS.forEach((c) => {
+    carColors(carModelId()).forEach((c) => {
       const r = new UITableRow(); r.height = 70;
       try { const im = carModelId() === "2023" ? savedCar(c[0]) || swatch(c[2]) : Image.fromData(Data.fromBase64String(CAR_B64S[c[0]])); const ic = r.addImage(im); ic.widthWeight = 38; ic.leftAligned(); } catch (e) { const ic = r.addText(""); ic.widthWeight = 38; }
       const nm = r.addText(c[1], c[0] === "white" ? "Default" : ""); nm.titleFont = Font.semiboldSystemFont(16); nm.titleColor = col(P.text); nm.subtitleFont = Font.systemFont(12); nm.subtitleColor = col(P.dim); nm.widthWeight = 50;
