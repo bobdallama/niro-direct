@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.7 beta 3.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.7 beta 4.** It has everything in 1.6, the regular version, plus the changes below.
 
 ## Install
 **If your version has Beta updates under More:** turn it on there, then tap **Install**.
@@ -14,10 +14,20 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
+## Testers: please check (1.7 beta 4)
+Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
+- [ ] One car: the app, widgets and Shortcuts still work as before.
+- [ ] Charge: the time left counts down, and the notification arrives near the finish.
+- [ ] Calendar climate: it starts for an event still ahead, not one already under way.
+- [ ] Two or more cars: turn on **Multiple cars**, switch, and check the name, battery and history change.
+- [ ] Two or more cars: standing by car 2, lock it from the app and with `lock @2`, and check car 2 locked.
+- [ ] Two or more cars: set a widget's Parameter to `@2` and check it shows car 2.
+
 ## Go back
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.7-beta.4**: **NEW: multiple cars**, off until you turn it on under More, Car and display. Not yet tried on a real two-car account. Also fixes. Calendar climate no longer starts for an event already under way. The charging notification is kept when a fast charge slows near the end, and can be turned off while offline. The time left counts down between the car's reports. An expired session renews itself in one more case. A mistyped password no longer replaces a working one, and switching accounts or signing out clears the previous car's data.
 - **1.7-beta.3**: The 2023 and later car uses Kia's color names for it, and comes in Cityscape Green.
 - **1.7-beta.2**: Car model, under More, Car and display. Choose 2023 and later to see the redesigned Niro EV in the app and the widgets. That picture is downloaded once and kept on your iPhone.
 - **1.7-beta.1**: Charging notification, under More, Charging. It tells you when charging should be about done, going by the car's own estimate. Choose fast charging only, or all charging. It is off until you turn it on. Open the app after you plug in, so it knows.

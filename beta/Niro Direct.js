@@ -6,11 +6,23 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.7-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.7-beta.4"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "NEW: MULTIPLE CARS. More than one Kia on your account? Turn it on under More, Car and display. It is off until you do, and nothing changes for one car. Very new and not yet tried on a real two-car account: check the car name before you tap Start or Unlock.",
   "Charging notification, under More, Charging: tells you when charging should be about done, going by the car's own estimate. Choose fast charging only, or all charging. Off until you turn it on.",
   "Car model, under More, Car and display: choose 2023 and later to see the redesigned Niro EV in the app and the widgets, in Kia's seven colors for it.",
+  "Fixes: calendar climate only starts for events still ahead, the charging notification holds up near the end of a fast charge, the time left counts down between reports, and signing in to another account starts clean.",
+];
+// Shown under What's new in beta versions only. Update it with each beta.
+const TEST_LIST = [
+  "One car: the app, widgets and Shortcuts still work as before.",
+  "Charge: the time left counts down, and the notification arrives near the finish. A fast charger too, if you use one.",
+  "Calendar climate: it starts for an event still ahead, not one already under way.",
+  "Two or more cars: turn on Multiple cars, then switch and check the name, battery and history change with the car.",
+  "Two or more cars: standing by car 2, lock it from the app and from \"lock @2\", and check car 2 is the one that locked.",
+  "Two or more cars: set a widget's Parameter to @2 and check it shows car 2 and its buttons open car 2.",
+  "Tell the developer your app version and what went wrong, without your login or VIN.",
 ];
 
 // ---------- Settings you may edit ----------
@@ -22,10 +34,36 @@ const REFRESH_MIN = 15; // how often iOS is asked to refresh the widget
 // -------------------------------------------
 
 const kcGet = (k) => { try { return Keychain.contains(k) ? Keychain.get(k) : ""; } catch (e) { return ""; } };
-const KEY_NAME = "niro_car_name";
+let KEY_NAME = "niro_car_name";
 let CAR_NAME = kcGet(KEY_NAME) || kcGet("kia_vname") || "My Niro";
-const NAME = "Niro";
+let NAME = "Niro";
 const KEY_THEME = "niro_theme";
+// Multiple cars (off unless turned on). Car 1 keeps the original names; car 2 and on add "_2", "_3". One script run works on one car.
+const KEY_CARS = "niro_cars"; // [{id, name}] in car number order. The id is Kia's permanent one for the car.
+let SLOT = 1, SX = "";
+const carList = () => { try { const a = JSON.parse(kcGet(KEY_CARS) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+const multiCars = () => getSet().multiCar === true && carList().length > 1;
+const carId = (v) => String(v.vehicleIdentifier || v.vin || "");
+function useCar(n) {
+  SLOT = n; SX = n > 1 ? "_" + n : "";
+  KK.vin = "kia_vinkey" + SX; KK.vname = "kia_vname" + SX; KK.electric = "kia_electric" + SX;
+  KEY_NAME = "niro_car_name" + SX; KEY_CARCOLOR = "niro_car_color" + SX; KEY_CLIMMODE = "niro_clim_mode" + SX;
+  KIA_CACHE = "kia-direct-cache" + SX + ".json"; CHARGE_LOG = "niro_charges" + SX + ".json"; BATT_LOG = "niro_battery" + SX + ".json";
+  NOTE_ID = "niro-charge-done" + SX; KEY_NOTE = "niro_charge_note" + SX; KEY_DRIVES = "niro_drives" + SX; KEY_DONE = "niro_last_event" + SX;
+  CAR_NAME = kcGet(KEY_NAME) || kcGet(KK.vname) || (carList()[n - 1] || {}).name || "My Niro";
+  NAME = multiCars() ? CAR_NAME : "Niro";
+  sideCache = null;
+}
+// The car number for "2" or a car's name. No choice means car 1. 0 means there is no such car, so nothing may be done.
+function pickSlot(sel) {
+  const t = String(sel || "").trim().toLowerCase();
+  if (!t || t === "1") return 1;
+  if (!multiCars()) return 0;
+  const names = carList().map((c, i) => String(kcGet("niro_car_name" + (i ? "_" + (i + 1) : "")) || c.name).toLowerCase());
+  if (/^\d+$/.test(t)) return Number(t) <= names.length ? Number(t) : 0;
+  const hits = names.map((x, i) => (x === t ? i + 1 : 0)).filter(Boolean);
+  return hits.length === 1 ? hits[0] : 0;
+}
 function themePref() {
   try { const t = Keychain.contains(KEY_THEME) ? Keychain.get(KEY_THEME) : "auto"; return t === "light" || t === "dark" ? t : "auto"; } catch (e) { return "auto"; }
 }
@@ -115,8 +153,9 @@ function carMins(d) { const m = d.charging === "on" ? num(d.mins) : null; return
 function fastNow(d) {
   if (d.charging !== "on") return false;
   const kw = chargeKw(d), m = carMins(d), soc = num(d.soc), lim = num(d.limit);
+  if (Number(d.cable) === 1) return true; // the rate drops near the end of a fast charge
   if (kw !== null) return kw > FAST_KW;
-  if (Number(d.cable) > 0) return Number(d.cable) === 1;
+  if (Number(d.cable) > 0) return false;
   return (m !== null && soc !== null && lim !== null && lim - soc >= 5 && (lim - soc) / 100 * getSet().packKwh / (m / 60) > FAST_KW);
 }
 // The limit that applies now: the fast charger (DC) one on a fast charger, else the home (AC) one.
@@ -135,7 +174,7 @@ function calcMins(d) {
   if (d.plug !== "on") return 0;
   const soc = num(d.soc), lim = limitNow(d);
   if (soc === null || lim === null || soc >= lim) return 0;
-  if (carMins(d) !== null) return carMins(d);
+  if (carMins(d) !== null) { const t = Date.parse(d.updated); return Math.max(0, carMins(d) - (t ? Math.max(0, Math.floor((Date.now() - t) / 60000)) : 0)); }
   const rate = chargeKw(d) || getSet().chargerKw;
   return Math.max(5, Math.round(((lim - soc) / 100 * getSet().packKwh / rate * 60) / 5) * 5);
 }
@@ -266,7 +305,9 @@ function addCar(parent, width) {
   im.imageSize = new Size(width, Math.round(width / SIDE_ASPECT));
   return im;
 }
-const PARAM = String(args.widgetParameter || "").toLowerCase().trim();
+const RAW_PARAM = String(args.widgetParameter || "").toLowerCase().trim();
+const PARAM = RAW_PARAM.replace(/@[^@]*$/, "").trim(); // "classic @2" is the classic widget for car 2
+const PARAM_CAR = (RAW_PARAM.match(/@([^@]*)$/) || [])[1];
 
 function flagsText(d) {
   const v = num(d.v12);
@@ -286,7 +327,7 @@ function flagsColor(d) {
 // Tapping a button in a widget opens this script with ?tab=..., which shows that screen. Nothing is sent until it is chosen there.
 // Don't use ?action= for buttons: those run at once, for Shortcuts.
 const TAB_APP = Script.name();
-function tabUrl(tab) { return "scriptable:///run/" + encodeURIComponent(TAB_APP) + "?tab=" + tab; }
+function tabUrl(tab) { return "scriptable:///run/" + encodeURIComponent(TAB_APP) + "?tab=" + tab + (multiCars() ? "&car=" + SLOT : ""); }
 function actionUrl(action) {
   const base = URLScheme.forRunningScript();
   return base + (base.indexOf("?") === -1 ? "?" : "&") + "action=" + action;
@@ -376,7 +417,7 @@ function emptyWidget(d, family) {
   const m = w.addText(d && d.error === "not configured" ? "Tap to open and sign in to Kia." : "No data yet. " + (d && d.error ? d.error : ""));
   m.font = Font.systemFont(12);
   m.textColor = col(P.dim);
-  w.url = URLScheme.forRunningScript();
+  w.url = URLScheme.forRunningScript() + (multiCars() ? (URLScheme.forRunningScript().indexOf("?") === -1 ? "?" : "&") + "car=" + SLOT : "");
   return w;
 }
 
@@ -729,7 +770,7 @@ function inlineWidget(d) {
 }
 
 // ---------- Widgets in the same look as the app: side-view car, pills on it, battery bar, buttons ----------
-const KEY_CARCOLOR = "niro_car_color";
+let KEY_CARCOLOR = "niro_car_color";
 const CAR_COLORS = [["white", "Snow White Pearl", "#f1f2f7"], ["black", "Aurora Black Pearl", "#2a2d33"], ["graphite", "Graphite Gray", "#6a6f77"], ["steel", "Steel Gray", "#9aa1aa"], ["blue", "Gravity Blue", "#3f7ac4"], ["red", "Runway Red", "#d33a46"]];
 // The 2023 and later colors. The keys are the same where the paint is close, so a saved choice carries over.
 const CAR_COLORS_2023 = [["white", "Snow White Pearl", "#f1f2f7"], ["black", "Aurora Black Pearl", "#2a2d33"], ["graphite", "Interstellar Gray", "#6a6f77"], ["steel", "Steel Gray", "#9aa1aa"], ["blue", "Mineral Blue", "#3f7ac4"], ["red", "Runway Red", "#d33a46"], ["green", "Cityscape Green", "#6a7b6e"]];
@@ -742,7 +783,7 @@ function carColorId(model) {
 function carColorName() { const id = carColorId(); return carColors(carModelId()).find((c) => c[0] === id)[1]; }
 // The 2019 to 2022 pictures are in this script. The 2023 ones are downloaded once, when chosen, and kept in a file on this iPhone.
 const CAR_MODELS = [["2019", "2019 to 2022"], ["2023", "2023 and later"]];
-const carModelId = () => (getSet().carModel === "2023" ? "2023" : "2019");
+const carModelId = () => (getSet()["carModel" + SX] === "2023" ? "2023" : "2019");
 const carModelName = () => CAR_MODELS.find((m) => m[0] === carModelId())[1];
 function carFile(color) { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), "niro_car_2023_" + color + ".png"); }
 function savedCar(color) { try { const fm = FileManager.local(), f = carFile(color); return fm.fileExists(f) ? fm.readImage(f) : null; } catch (e) { return null; } }
@@ -992,7 +1033,7 @@ function updateRow(w, d, W) {
   const img = symbol("arrow.clockwise", 10);
   if (img) { const im = b.addImage(img); im.imageSize = new Size(10, 10); im.tintColor = col(P.cyan); }
   b.addSpacer();
-  b.url = actionUrl("refresh");
+  b.url = actionUrl("refresh") + (multiCars() ? "&car=" + SLOT : "");
   o.addSpacer();
 }
 function stageHeader(w, d, family) {
@@ -1123,7 +1164,7 @@ function buildWidget(d, family, style) {
   else if (family === "small") w = classic ? smallWidget(d) : car ? smallCarWidget(d) : smallStageWidget(d);
   else if (family === "large" || family === "extraLarge") w = classic ? largeWidget(d) : largeStageWidget(d);
   else w = classic ? mediumWidget(d) : car ? mediumCarWidget(d) : mediumStageWidget(d);
-  w.url = URLScheme.forRunningScript();
+  w.url = URLScheme.forRunningScript() + (multiCars() ? (URLScheme.forRunningScript().indexOf("?") === -1 ? "?" : "&") + "car=" + SLOT : "");
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MIN * 60000);
   return w;
 }
@@ -1147,7 +1188,7 @@ const CAR_B64S = {
 };
 
 // Which climate mode this app started last (the car only reports "on"), so a cool run can show a blue AC icon.
-const KEY_CLIMMODE = "niro_clim_mode";
+let KEY_CLIMMODE = "niro_clim_mode";
 const COOL_BLUE = "#4aa3ff";
 function climModeSet(m) { try { Keychain.set(KEY_CLIMMODE, JSON.stringify({ m: m, t: Date.now() })); } catch (e) {} }
 function climLook(d) {
@@ -1236,7 +1277,7 @@ function tblIcon(kind, color, label, filled, sub) {
 // Talks to Kia's owner API the way the Kia app does. Login details and tokens stay in the iOS Keychain.
 const KIA_BASE = "https://api.owners.kia.com/apigw/v1/";
 const KK = { user: "kia_user", pass: "kia_pass", dev: "kia_device", cuuid: "kia_clientuuid", rm: "kia_rmtoken", sid: "kia_sid", vin: "kia_vinkey", vname: "kia_vname", electric: "kia_electric" };
-const KIA_CACHE = "kia-direct-cache.json";
+let KIA_CACHE = "kia-direct-cache.json";
 const kget = (k) => (Keychain.contains(k) ? Keychain.get(k) : "");
 const kset = (k, v) => Keychain.set(k, String(v));
 const kdel = (k) => { if (Keychain.contains(k)) Keychain.remove(k); };
@@ -1307,13 +1348,21 @@ async function kiaSetupCreds() {
   const r = await kiaPrompt("Kia Connect sign-in", "Use the same email and password as the Kia Access app. You need a US account with Kia Connect turned on. Kia then sends you a one-time code.\n\nYour login is stored in the iOS Keychain on this iPhone.",
     [{ ph: "Email", val: kget(KK.user) }, { ph: "Password", secure: true }], "Sign in");
   if (!r || !r[0] || !r[1]) return false;
+  if (!kget(KEY_OWNER) && kget(KK.user)) kset(KEY_OWNER, kget(KK.user).toLowerCase());
   kset(KK.user, r[0]); kset(KK.pass, r[1]);
   kdel(KK.rm); kdel(KK.sid);
   return true;
 }
 
 // Kia's vehicle key only works with the session it came from, so a new session drops the old key and kiaCall gets a new one.
-const kiaNewSession = (sid) => { kdel(KK.vin); kset(KK.sid, sid); };
+const KEY_OWNER = "niro_data_owner"; // the account the saved car data belongs to
+const kiaNewSession = (sid) => {
+  const who = String(kget(KK.user)).toLowerCase(), had = kget(KEY_OWNER);
+  if (had && had !== who) wipeCarData(); // another account, another car
+  if (who) kset(KEY_OWNER, who);
+  kdel(KK.vin); kdel("kia_vinkey"); carList().forEach((c, i) => kdel("kia_vinkey_" + (i + 1)));
+  kset(KK.sid, sid);
+};
 
 // Signs in. Uses the saved refresh token first. If Kia wants a one-time code, asks for it (only when interactive).
 async function kiaLogin(interactive) {
@@ -1360,7 +1409,13 @@ async function kiaVehicle() {
   if (!kiaOk(r.json)) { const e = new Error(kiaMsg(r.json)); e.badSession = kiaBadSession(r.json); throw e; }
   const list = (r.json.payload && r.json.payload.vehicleSummary) || [];
   if (!list.length) throw new Error("No vehicles found on this Kia account");
-  const v = list.find((x) => Number(x.fuelType) === 4) || list[0];
+  const cars = carList();
+  let v;
+  if (cars.length) { // never fall back to another car
+    const want = cars[SLOT - 1];
+    v = want && list.find((x) => carId(x) === want.id);
+    if (!v) throw new Error("This car isn't on your Kia account any more. Open More, then Multiple cars.");
+  } else v = list.find((x) => Number(x.fuelType) === 4) || list[0];
   kset(KK.vin, v.vehicleKey); kset(KK.vname, v.nickName || v.modelName || "");
   kset(KK.electric, kiaElectric(v) ? "yes" : "no");
 }
@@ -1382,7 +1437,9 @@ async function kiaNeedElectric() {
 // Authenticated call with one automatic re-login. A body that holds the vehicle key must be a function, because signing in again changes the key.
 async function kiaCall(path, method, body, again) {
   if (!kget(KK.sid)) await kiaLogin(false);
-  if (!kget(KK.vin)) await kiaVehicle();
+  if (!kget(KK.vin)) {
+    try { await kiaVehicle(); } catch (e) { if (!e.badSession || again) throw e; kdel(KK.sid); await kiaLogin(false); await kiaVehicle(); }
+  }
   if (path === "rems/start") await kiaNeedElectric();
   const r = await kiaRaw(path, method, typeof body === "function" ? body() : body, { sid: kget(KK.sid), vinkey: kget(KK.vin) });
   if (kiaBadSession(r.json) && !again) { kdel(KK.sid); await kiaLogin(false); if (!kget(KK.vin)) await kiaVehicle(); return kiaCall(path, method, body, true); }
@@ -1391,7 +1448,12 @@ async function kiaCall(path, method, body, again) {
 }
 
 // Sends a command, then polls Kia until the car reports the action finished.
+let LIVE = 0; // commands being sent or waited for
 async function kiaAction(path, method, body, onPhase, maxMs) {
+  LIVE++;
+  try { return await kiaActionRun(path, method, body, onPhase, maxMs); } finally { LIVE--; }
+}
+async function kiaActionRun(path, method, body, onPhase, maxMs) {
   const r = await kiaCall(path, method, body);
   const xid = hget(r.headers, "xid");
   if (!xid) return "sent";
@@ -1561,18 +1623,19 @@ function preheatWindow(when, drive, s) {
 }
 const clock = (t) => (t.getHours() % 12 || 12) + ":" + String(t.getMinutes()).padStart(2, "0") + (t.getHours() >= 12 ? " PM" : " AM");
 // Last drive time from Shortcuts for each event, by event key, for the Schedules screen. Holds minutes only, no addresses.
-const savedDrives = () => { try { return JSON.parse(kcGet("niro_drives") || "{}"); } catch (e) { return {}; } };
+let KEY_DRIVES = "niro_drives", KEY_DONE = "niro_last_event";
+const savedDrives = () => { try { return JSON.parse(kcGet(KEY_DRIVES) || "{}"); } catch (e) { return {}; } };
 function saveDrive(key, drive) {
   const o = savedDrives(), keep = {};
   delete o[key];
   Object.keys(o).slice(-9).forEach((k) => { keep[k] = o[k]; });
   keep[key] = drive;
-  kset("niro_drives", JSON.stringify(keep));
+  kset(KEY_DRIVES, JSON.stringify(keep));
 }
 // Events already preheated: the last few keys, separated by commas.
-const doneEvents = () => kcGet("niro_last_event").split(",").filter(Boolean);
-const unmarkDone = (key) => kset("niro_last_event", doneEvents().filter((k) => k !== key).join(","));
-const markDone = (key) => kset("niro_last_event", doneEvents().filter((k) => k !== key).concat(key).slice(-5).join(","));
+const doneEvents = () => kcGet(KEY_DONE).split(",").filter(Boolean);
+const unmarkDone = (key) => kset(KEY_DONE, doneEvents().filter((k) => k !== key).join(","));
+const markDone = (key) => kset(KEY_DONE, doneEvents().filter((k) => k !== key).concat(key).slice(-5).join(","));
 // The next event with an address that is not skipped and not already preheated.
 async function nextEvent(s, minutes, now, upcomingOnly) {
   const list = (await calendarEvents(now, new Date(now.getTime() + minutes * 60000), s)).map((ev) => calEvent(ev)).filter((e) => e.real && !e.allDay && (!upcomingOnly || e.when > now)).sort((a, b) => a.when - b.when);
@@ -1680,11 +1743,11 @@ async function tableApp() {
   let asking = false; // true while a question is on screen
   const confirm = async (title, msg, label, destructive) => {
     const a = new Alert();
-    a.title = title; a.message = msg;
+    a.title = multiCars() && !/^(Sign out|Use one car|Use more than|Use a different|Turn on beta|Version |Go back|Start the car list)/.test(title) ? CAR_NAME + ": " + title : title; a.message = msg;
     if (destructive) a.addDestructiveAction(label); else a.addAction(label);
     a.addCancelAction("Cancel");
-    asking = true;
-    try { return (await a.presentAlert()) === 0; } finally { asking = false; }
+    const car = SLOT; asking = true;
+    try { return (await a.presentAlert()) === 0 && car === SLOT; } finally { asking = false; }
   };
   const fail = async (e) => { const a = new Alert(); a.title = "Failed"; a.message = String(e && e.message || e); a.addAction("OK"); await a.presentAlert(); };
   const WAKE = " Kia can take 10 to 30 seconds to act.";
@@ -1696,7 +1759,7 @@ async function tableApp() {
     chargeStop: (cb) => kiaAction("evc/cancel", "GET", undefined, cb),
     climateOff: (cb) => kiaAction("rems/stop", "GET", undefined, cb)
   };
-  const runKia = async (verb, label, send, want) => {
+  const runKiaRun = async (verb, label, send, want) => {
     try {
       setStatus("⏳ " + verb + "…");
       const res = await send((sec) => setStatus("⏳ " + verb + "… waiting for the car (" + sec + " s)"));
@@ -1709,7 +1772,7 @@ async function tableApp() {
       await sleep(6000); if (/^(✓ Done|No change)/.test(status)) { status = ""; build(); }
     } catch (e) { await fail(e); }
   };
-  const doCmd = async (key) => {
+  const doCmdRun = async (key) => {
     let c = COMMANDS[key];
     const ls = getSet();
     if (key === "chargeStart" && ls.lowOn && !inLow(new Date(), ls)) c = Object.assign({}, c, { warn: "Your low rate starts at " + minClock(ls.lowFrom) + ", so this costs more now. " + c.warn });
@@ -1718,13 +1781,13 @@ async function tableApp() {
     const want = { lock: () => d.lock === "locked", unlock: () => d.lock !== "locked", chargeStart: () => d.charging === "on", chargeStop: () => d.charging !== "on", climateOff: () => !d.climate || d.climate === "off" }[key];
     await runKia(verb, c.label, KCMD[key], want);
   };
-  const startClimate = async (temp, label, skipAsk, mode) => {
+  const startClimateRun = async (temp, label, skipAsk, mode) => {
     if (mode) climModeSet(mode);
     if (!skipAsk && !(await confirm("Start climate at " + tempText(temp) + "?", "This runs climate from the high-voltage battery for " + RUN() + " minutes." + WAKE, "Start", false))) return;
     await runKia("Starting climate at " + tempText(temp), label, (cb) => kiaAction("rems/start", "POST", kiaClimateBody(temp, RUN()), cb), () => d.climate && d.climate !== "off");
   };
   const RUN = () => getSet().run || 10;
-  const doKia = async (name, q, title, msg, ask) => {
+  const doKiaRun = async (name, q, title, msg, ask) => {
     if (ask && !(await confirm(title + "?", (msg || "This wakes the car.") + WAKE, title, false))) return;
     try {
       setStatus("⏳ " + title + "…");
@@ -1736,6 +1799,9 @@ async function tableApp() {
       setStatus("✓ Done: " + title + " (" + info.mode + ")"); await sleep(6000); if (/^✓ Done/.test(status)) { status = ""; build(); }
     } catch (e) { await fail(e); }
   };
+  let working = 0; // a command from tap to finish
+  const guard = (fn) => async (...x) => { working++; try { return await fn(...x); } finally { working--; } };
+  const doCmd = guard(doCmdRun), startClimate = guard(startClimateRun), doKia = guard(doKiaRun), runKia = guard(runKiaRun);
   const askText = async (title, msg, fields) => {
     const a = new Alert();
     a.title = title; a.message = msg || "";
@@ -1755,11 +1821,12 @@ async function tableApp() {
   // Confirm a temperature in a popup (also the confirmation for the start). Returns it in °F, or null if cancelled.
   const askTemp = async (title, msg, val, okLabel) => {
     const a = new Alert();
-    a.title = title; a.message = msg || "";
+    a.title = (multiCars() ? CAR_NAME + ": " : "") + title; a.message = msg || "";
     const lim = unitRange(62, 82), was = String(toUnit(val));
     a.addTextField(lim[0] + " to " + lim[1] + " " + tempUnit(), was);
     a.addAction(okLabel || "Start"); a.addCancelAction("Cancel");
-    if ((await a.presentAlert()) !== 0) return null;
+    const car = SLOT;
+    if ((await a.presentAlert()) !== 0 || car !== SLOT) return null;
     const typed = a.textFieldValue(0).trim();
     if (typed === was) return val; // unchanged, so no rounding through °C
     const t = isC() ? parseFloat(typed.replace(",", ".")) : parseInt(typed, 10);
@@ -1796,6 +1863,67 @@ async function tableApp() {
     });
     add(row);
   };
+  // Shows another car. Refused while anything is still being sent or loaded, so a command can't change cars on the way.
+  const showCar = async (n) => {
+    useCar(n); pendingTemp = null; pendLim = null; events = null; eventsErr = ""; effKey = ""; carMissing = false;
+    d = { empty: true, auto: localAuto() };
+    await refresh(); fetchCar();
+  };
+  const idle = async () => {
+    if (!(working || LIVE || busy)) return true;
+    await note("One moment", "Wait for the current command or refresh to finish, then try again.");
+    return false;
+  };
+  const switchCar = async () => {
+    if (!(await idle())) return;
+    const names = carList().map((c, i) => kcGet("niro_car_name" + (i ? "_" + (i + 1) : "")) || c.name);
+    const i = await choose("Which car?", "", names);
+    if (i >= 0 && i + 1 !== SLOT && (await idle())) await showCar(i + 1);
+  };
+  const MULTI_HELP = "Switch cars at the top of Home. Commands, charging history and notifications are per car. Climate settings, schedules and prices are shared.\n\nWidgets: touch and hold, Edit Widget, and set Parameter to @2 (or classic @2) for car 2.\n\nShortcuts, links and walk-away lock act on car 1 unless you add @2, as in: lock @2";
+  // The account's cars, needing only the sign-in, so it still works when a saved car has left the account.
+  const accountCars = async () => {
+    if (!kget(KK.sid)) await kiaLogin(true);
+    let r = await kiaRaw("ownr/gvl", "GET", undefined, { sid: kget(KK.sid) });
+    if (kiaBadSession(r.json)) { kdel(KK.sid); await kiaLogin(true); r = await kiaRaw("ownr/gvl", "GET", undefined, { sid: kget(KK.sid) }); }
+    if (!kiaOk(r.json)) throw new Error(kiaMsg(r.json));
+    return (r.json.payload && r.json.payload.vehicleSummary) || [];
+  };
+  const setupCars = async () => {
+    if (!(await idle())) return;
+    const turnOff = async () => {
+      if (!(await confirm("Use one car again?", "The app goes back to car 1. Nothing is deleted, and you can turn this on again.", "Use one car", false))) return;
+      if (!(await idle())) return;
+      dropAllChargeNotices();
+      const s = getSet(); s.multiCar = false; putSet(s);
+      await showCar(1);
+    };
+    let list;
+    try { list = await accountCars(); } catch (e) { if (multiCars()) await turnOff(); else await fail(e); return; }
+    if (!(await idle())) return;
+    let saved = carList();
+    const ids = list.map(carId), gone = saved.some((c) => ids.indexOf(c.id) < 0);
+    if (gone) {
+      if (!(await confirm("Start the car list over?", "A car saved here is no longer on your Kia account. This clears the saved data, names and charging history for every car on this iPhone. Your login stays.", "Start over", true))) return;
+      if (!(await idle())) return;
+      wipeCarData(); saved = [];
+      kset(KEY_OWNER, String(kget(KK.user)).toLowerCase());
+      if (list.length < 2) { await showCar(1); return; }
+    } else if (multiCars()) { await turnOff(); return; }
+    if (list.length < 2) { await note("Only one car", "Kia lists one car on this account."); return; }
+    if (ids.some((x) => !x) || new Set(ids).size !== ids.length) { await note("Can't tell the cars apart", "Kia didn't give each car its own ID, so multiple cars stays off."); return; }
+    // With no list yet, car 1 is the one the app has been using: the first electric car, else the first.
+    const first = list.find((x) => Number(x.fuelType) === 4) || list[0];
+    const order = saved.length ? saved.map((c) => list[ids.indexOf(c.id)]) : [first];
+    const cars = order.concat(list.filter((v) => order.indexOf(v) < 0)).map((v) => ({ id: carId(v), name: v.nickName || v.modelName || "Car" }));
+    kset(KEY_CARS, JSON.stringify(cars));
+    const s = getSet(); s.multiCar = true; putSet(s);
+    cars.forEach((c, i) => { const k = i ? "_" + (i + 1) : ""; kdel("kia_vinkey" + k); kdel("kia_electric" + k); if (!kcGet("niro_car_name" + k)) kset("niro_car_name" + k, c.name); });
+    await showCar(1);
+    await note(cars.length + " cars ready", "Car 1 is " + (kcGet("niro_car_name") || cars[0].name) + ", the one you were using.\n\n" + MULTI_HELP);
+  };
+  const carRow = () => { if (multiCars()) setting("Car " + SLOT + ": " + CAR_NAME, "Tap to switch cars", col(P.cyan), switchCar); };
+  const carsRow = () => setting("Multiple cars: " + (multiCars() ? "on" : "off"), multiCars() ? "Tap to go back to one car" : "For accounts with more than one Kia", null, setupCars);
   const goBack = () => { tab = tab === "carcolor" || tab === "calpick" || tab === "setup" || tab === "whatsnew" ? "more" : "home"; build(); };
   // Scriptable tables can't keep a row in place while scrolling, so each screen also ends with a Back button.
   const bottomBack = () => {
@@ -2370,15 +2498,16 @@ async function tableApp() {
     build();
   };
   // color is only saved when it was picked, so changing the model keeps it.
-  const pickCar = async (model, picked, done) => {
+  const pickCarRun = async (model, picked, done) => {
     try {
       const color = picked || carColorId(model);
       if (model === "2023" && !savedCar(color)) { setStatus("Getting the car picture…"); await getCar(color); }
-      const s = getSet(); s.carModel = model; putSet(s);
+      const s = getSet(); s["carModel" + SX] = model; putSet(s);
       if (picked) Keychain.set(KEY_CARCOLOR, picked);
       sideCache = null; carMissing = false; setStatus(done);
     } catch (e) { setStatus(""); await fail(e); }
   };
+  const pickCar = guard(pickCarRun);
   const pickModel = async () => {
     const i = await choose("Car model", "This only changes the picture. The 2023 one is downloaded from this app's GitHub page once, then kept on this iPhone.", CAR_MODELS.map((m) => m[1]));
     if (i >= 0) await pickCar(CAR_MODELS[i][0], null, "✓ Car model: " + CAR_MODELS[i][1]);
@@ -2420,14 +2549,24 @@ async function tableApp() {
     section("What's new in " + verText(APP_VERSION));
     WHATS_NEW.forEach((x) => {
       const r = new UITableRow(); r.height = Math.ceil(x.length / 40) * 20 + 18; // a table row doesn't grow with its text, so leave enough room
-      const c = r.addText(x); c.titleFont = Font.systemFont(15); c.titleColor = col(P.text); add(r);
+      const big = x.indexOf("NEW:") === 0;
+      const c = r.addText(x); c.titleFont = big ? Font.boldSystemFont(16) : Font.systemFont(15); c.titleColor = col(big ? P.cyan : P.text); if (big) r.height += 20; add(r);
     });
+    if (/beta/.test(APP_VERSION)) {
+      section("Testers: please check", "Try what applies to you. Test with the car parked outdoors.");
+      TEST_LIST.forEach((x) => {
+        const r = new UITableRow(); r.height = Math.ceil(x.length / 40) * 20 + 18;
+        const c = r.addText("☐ " + x); c.titleFont = Font.systemFont(15); c.titleColor = col(P.text); add(r);
+      });
+    }
     donateRow();
   };
   // The optional extras in one place. Nothing here is needed to use the app.
   const setupTab = () => {
     section("Setup guide", "You're signed in and ready to go. Everything below is optional, and you can come back here from More.");
     const goMore = (sec) => { openSecs[sec] = true; tab = "more"; build(); };
+    carsRow();
+    if (multiCars()) setting("How multiple cars work", "Widgets and Shortcuts", null, () => note("Multiple cars", MULTI_HELP));
     setting("Pick your car model", "Now: " + carModelName(), null, pickModel);
     setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
     setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again."));
@@ -2475,8 +2614,20 @@ async function tableApp() {
     const account = () => {
       foldSection("Kia account", "", null, d.empty);
       setting("Sign in to Kia", "Email, password and one-time code", null, async () => {
+        const keys = [KK.user, KK.pass, KK.rm, KK.sid], old = keys.map(kget);
         if (!(await kiaSetupCreds())) return;
-        try { await kiaLogin(true); await kiaVehicle(); await refresh(); } catch (e) { await fail(e); }
+        const owner = kget(KEY_OWNER) || String(old[0]).toLowerCase();
+        if (owner && owner !== kget(KK.user).toLowerCase() && !(await confirm("Use a different account?", "Signing in to another account clears the car names, charging history and battery log saved on this iPhone.", "Use it", true))) {
+          keys.forEach((k, i) => (old[i] ? kset(k, old[i]) : kdel(k)));
+          return;
+        }
+        try { await kiaLogin(true); } catch (e) {
+          // Put the working login back, so a typo isn't sent to Kia again by every refresh.
+          if (old[0] && old[1]) keys.forEach((k, i) => (old[i] ? kset(k, old[i]) : kdel(k)));
+          await fail(e); return;
+        }
+        if (old[0] && old[0].toLowerCase() !== kget(KK.user).toLowerCase()) { d = { empty: true, auto: localAuto() }; events = null; pendLim = null; } // drop the other car from the screen
+        try { await kiaVehicle(); CAR_NAME = kcGet(KEY_NAME) || kget(KK.vname) || "My Niro"; await refresh(); } catch (e) { await fail(e); }
       });
       setting("Check connection", "Shows what is saved, never the password", null, async () => {
         const L = ["Email: " + (kget(KK.user) ? "saved" : "none"), "Password: " + (kget(KK.pass) ? "saved" : "none"), "Session: " + (kget(KK.sid) ? "yes" : "no"), "Refresh token: " + (kget(KK.rm) ? "yes" : "no"), "Vehicle: " + (kget(KK.vname) || "not found")];
@@ -2484,18 +2635,18 @@ async function tableApp() {
         await note("Connection check", L.join("\n"));
       });
       setting("Sign out of Kia", "Removes the saved email, password and tokens from this iPhone", col(P.red), async () => {
-        if (!(await confirm("Sign out?", "This deletes your Kia login, the saved car data, the charging history and the battery log from this iPhone.", "Sign out", true))) return;
+        if (!(await confirm("Sign out?", "This deletes your Kia login and, for every car, the saved data, charging history and battery log from this iPhone.", "Sign out", true))) return;
         [KK.user, KK.pass, KK.rm, KK.sid, KK.vin, KK.vname, KK.dev, KK.cuuid].forEach(kdel);
-        try { const fm = FileManager.local(); const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE); if (fm.fileExists(cp)) fm.remove(cp); const lp = chargeLogPath(fm); if (fm.fileExists(lp)) fm.remove(lp); const bp = battLogPath(fm); if (fm.fileExists(bp)) fm.remove(bp); } catch (e) {}
-        dropChargeNotice();
+        wipeCarData();
         await note("Signed out", "Open the app again to sign in.");
       });
     };
     if (d.empty) account(); // signing in comes first until it is done
     foldSection("Car and display");
+    carsRow();
     setting("Car name: " + CAR_NAME, "Shown at the top of the app and on the widgets", null, async () => {
       const r = await askText("Car name", "What should the app call your car?", [{ ph: "Name", val: CAR_NAME }]);
-      if (r && r[0]) { kset(KEY_NAME, r[0]); CAR_NAME = r[0]; build(); }
+      if (r && r[0]) { kset(KEY_NAME, r[0]); CAR_NAME = r[0]; if (multiCars()) NAME = r[0]; build(); }
     });
     setting("Car model: " + carModelName(), carMissing ? "The 2023 picture could not be downloaded, so the built-in car is shown. The app tries again when you open it." : "Changes the car picture in this app and the widgets", carMissing ? col(P.amber) : null, pickModel);
     setting("Car color: " + carColorName(), "Used in this app and the widgets", null, () => { tab = "carcolor"; build(); });
@@ -2543,7 +2694,7 @@ async function tableApp() {
       const i = await choose("Charging notification", "It uses the car's estimate from the last time the app or a widget read Kia's data. Open the app after you plug in, so it knows. The real time can differ, because charging slows down.", NOTES.map((x) => x[1]));
       if (i < 0) return;
       const s = getSet(); s.chargeNote = NOTES[i][0]; putSet(s);
-      if (!d.offline) await chargeNotice(d);
+      if (s.chargeNote === "off") dropAllChargeNotices(); else if (!d.offline) await chargeNotice(d);
       const at = Number(kcGet(KEY_NOTE));
       setStatus("✓ Charging notification: " + NOTES[i][1] + (at ? ". Next at " + clock(new Date(at)) : ""));
     });
@@ -2609,8 +2760,8 @@ async function tableApp() {
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
   }
   function buildRest() {
-    if (!d.empty) { if (tab === "home") homeTab(); else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else moreTab(); }
-    else if (tab === "whatsnew") whatsNewTab(); else moreTab();
+    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else moreTab(); }
+    else if (tab === "whatsnew") whatsNewTab(); else { carRow(); moreTab(); }
     if (!d.empty && ["home", "charge", "pre", "lock", "sched"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
     const f = new UITableRow(); f.height = 600; add(f);
@@ -2618,6 +2769,12 @@ async function tableApp() {
   }
   if (tab === "sched") loadEvents();
   build();
+  if (firstRun && !d.empty && !multiCars()) {
+    try {
+      const n = (((await kiaCall("ownr/gvl", "GET")).json.payload || {}).vehicleSummary || []).length;
+      if (n > 1 && (await confirm("Use more than one car?", "Your Kia account has " + n + " cars. The app uses one unless you turn on multiple cars. You can change this later under More.", "Set up multiple cars", false))) await setupCars();
+    } catch (e) { console.log(String(e)); }
+  }
   quietCheck();
   fetchCar();
   await table.present(false);
@@ -2639,9 +2796,24 @@ function rangeWarning(range, drive) {
 
 // ---------- Charging history ----------
 // Estimated from the battery level each time the app or a widget reads Kia's data. Kept in a file on this iPhone, never sent anywhere.
-const CHARGE_LOG = "niro_charges.json";
+let CHARGE_LOG = "niro_charges.json";
 const CHARGE_LOSS = 1.12; // the outlet supplies about 12% more than reaches the battery
 const FAST_KW = 12; // faster than this is a public fast charger, which the home price does not fit
+// Everything remembered about the car and account apart from the login, for signing out or changing accounts.
+function wipeCarData() {
+  const n = Math.max(1, carList().length);
+  for (let i = 1; i <= n; i++) {
+    useCar(i);
+    try { const fm = FileManager.local(); [fm.joinPath(fm.documentsDirectory(), KIA_CACHE), chargeLogPath(fm), battLogPath(fm)].forEach((p) => { if (fm.fileExists(p)) fm.remove(p); }); } catch (e) {}
+    [KEY_NAME, KEY_DRIVES, KEY_DONE, KK.electric, KK.vname, KK.vin].forEach(kdel);
+    if (i > 1) kdel(KEY_CARCOLOR);
+    dropChargeNotice();
+  }
+  const s = getSet(); s.skipped = ""; s.multiCar = false; Object.keys(s).filter((k) => /^carModel_/.test(k)).forEach((k) => delete s[k]); putSet(s);
+  [KEY_CARS, KEY_OWNER].forEach(kdel);
+  useCar(1);
+  CAR_NAME = "My Niro";
+}
 function chargeLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), CHARGE_LOG); }
 function readCharges() {
   try {
@@ -2671,11 +2843,17 @@ function addReading(log, d, s) {
 }
 // ---------- Charging notification ----------
 // iOS delivers it at the time the car expects to finish, even if nothing runs then. Each new reading moves or cancels it.
-const NOTE_ID = "niro-charge-done", KEY_NOTE = "niro_charge_note"; // KEY_NOTE holds the planned time while one is waiting
+let NOTE_ID = "niro-charge-done", KEY_NOTE = "niro_charge_note"; // KEY_NOTE holds the planned time while one is waiting
 function dropChargeNotice() {
   if (!kcGet(KEY_NOTE)) return;
   try { Keychain.remove(KEY_NOTE); } catch (e) {}
   try { Notification.removePending([NOTE_ID]); } catch (e) {}
+}
+// The notification setting is shared, so turning it off reaches every car's.
+function dropAllChargeNotices() {
+  const now = SLOT;
+  for (let i = 1; i <= Math.max(1, carList().length); i++) { useCar(i); dropChargeNotice(); }
+  useCar(now);
 }
 async function chargeNotice(d) {
   try {
@@ -2690,12 +2868,15 @@ async function chargeNotice(d) {
       n.setTriggerDate(new Date(end));
       await n.schedule(); // the same identifier, so it replaces the one waiting
       Keychain.set(KEY_NOTE, String(end));
+      Keychain.set(KEY_NOTE + "_lim", fastNow(d) && num(d.limitDc) !== null ? "dc" : "ac");
       return;
     }
     if (!due) return;
+    // Once a fast charge stops, limitNow() reads the home limit, so use the one that applied, at its current setting.
+    const was = kcGet(KEY_NOTE + "_lim"), own = was === "dc" ? num(d.limitDc) : was === "ac" ? num(d.limit) : null, goal = own !== null ? own : lim;
     dropChargeNotice();
     // It finished before the estimate.
-    if (due > now && d.plug === "on" && lim !== null && soc !== null && soc >= lim) await make("Charging is done, at " + soc + "%.").schedule();
+    if (due > now && d.plug === "on" && goal !== null && soc !== null && soc >= goal) await make("Charging is done, at " + soc + "%.").schedule();
   } catch (e) { console.log("Charging notification: " + String(e)); }
 }
 
@@ -2749,7 +2930,7 @@ function monthText(list, back, price, now) {
 // ---------- Battery log ----------
 // One row per new reading from Kia: [time, main battery %, 12V %, odometer, state, range]. state: 0 unplugged, 1 plugged in, 2 charging.
 // Kept in a file on this iPhone. No location, name or vehicle ID.
-const BATT_LOG = "niro_battery.json";
+let BATT_LOG = "niro_battery.json";
 const BATT_MAX = 3000;
 function battLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), BATT_LOG); }
 function readBattery() {
@@ -2957,7 +3138,7 @@ async function headless(act, extra) {
       const now = new Date(), lead = s.lead || 30, drive = driveMinutes(extra);
       let run = null, e;
       if (drive === null) {
-        e = await nextEvent(s, lead + 15, now, false);
+        e = await nextEvent(s, lead + 15, now, true);
         if (!e) { await out("No event to start climate for."); return; }
       } else {
         // Runs several times a day, so it notifies only for the first drive time for an event and when it preheats.
@@ -2999,9 +3180,27 @@ async function headless(act, extra) {
 const ACTIONS = ["lock", "unlock", "togglelock", "climate", "autoclimate", "heat", "cool", "calendar", "nextaddress", "status"];
 // Older Scriptable versions send the Shortcuts text as one parameter, newer ones (Input Type: Text) as a list of texts.
 const shortcutInput = args.shortcutParameter || (args.plainTexts || []).find((t) => String(t).trim()) || "";
-const shortcutAct = String(shortcutInput || (args.queryParameters && args.queryParameters.action) || "").trim().toLowerCase();
+const rawAct = String(shortcutInput || (args.queryParameters && args.queryParameters.action) || "").trim().toLowerCase();
+// "lock @2" or "lock @name": which car. Only on a command; other text is left as it was. An "@2" automation that outlives the car list is refused.
+function splitCar(text) {
+  if (text.indexOf("@") < 0) return [text];
+  const tail = text.match(/@\s*([^@]+?)\s*$/), num = text.match(/@\s*(\d+)(?=\s|$)/);
+  const named = tail && carList().some((c, i) => String(kcGet("niro_car_name" + (i ? "_" + (i + 1) : "")) || c.name).toLowerCase() === tail[1]);
+  const m = named || !num ? tail : num;
+  if (!m) return [text];
+  const rest = text.replace(m[0], " ").replace(/\s+/g, " ").trim();
+  return ACTIONS.indexOf(rest) >= 0 || /^calendar\s/.test(rest) ? [rest, m[1]] : [text];
+}
+const [shortcutAct, actCar] = splitCar(rawAct);
 const calendarWith = shortcutAct.match(/^calendar\s+(.+)$/); // "calendar 25 min"
-if (config.runsInWidget) {
+const wanted = config.runsInWidget ? PARAM_CAR : actCar !== undefined ? actCar : args.queryParameters && args.queryParameters.car;
+const slot = pickSlot(wanted);
+if (slot && (slot > 1 || multiCars())) useCar(slot);
+if (!slot) {
+  const msg = "No car called \"" + String(wanted).trim() + "\". Nothing was sent.";
+  if (config.runsInWidget) Script.setWidget(buildWidget({ empty: true, error: msg, auto: {} }, config.widgetFamily || "medium"));
+  else { if (shortcutAct !== "nextaddress") Script.setShortcutOutput(msg); const n = new Notification(); n.title = "Niro Direct"; n.body = msg; await n.schedule(); }
+} else if (config.runsInWidget) {
   const d = (kget(KK.user) && kget(KK.pass)) ? await loadDirect() : { empty: true, error: "Open the app to sign in" };
   // Calendar icon: yellow when Calendar climate is on, filled when it has an event to start climate for in the next 24 hours.
   const s = getSet();
@@ -3015,7 +3214,7 @@ if (config.runsInWidget) {
 } else if (ACTIONS.indexOf(shortcutAct) >= 0 && (shortcutAct !== "unlock" || shortcutInput)) {
   await headless(shortcutAct);
 } else {
-  const act = String(args.queryParameters && args.queryParameters.action || "").trim().toLowerCase();
+  const act = args.queryParameters && args.queryParameters.action ? shortcutAct : "";
   const qtab = String(args.queryParameters && args.queryParameters.tab || "");
   const map = { charge: "charge", climate: "pre", lock: "lock", unlock: "lock", sched: "sched" };
   if (["charge", "pre", "lock", "sched"].indexOf(qtab) !== -1) START_TAB = qtab;
