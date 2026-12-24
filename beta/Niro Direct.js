@@ -6,9 +6,10 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.7-beta.4"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.7-beta.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Extra data (testing), under More, Update car data: shows more of what Kia sends, such as the Kia Connect dates. Nothing on it wakes the car.",
   "NEW: MULTIPLE CARS. More than one Kia on your account? Turn it on under More, Car and display. It is off until you do, and nothing changes for one car. Very new and not yet tried on a real two-car account: check the car name before you tap Start or Unlock.",
   "Charging notification, under More, Charging: tells you when charging should be about done, going by the car's own estimate. Choose fast charging only, or all charging. Off until you turn it on.",
   "Car model, under More, Car and display: choose 2023 and later to see the redesigned Niro EV in the app and the widgets, in Kia's seven colors for it.",
@@ -16,6 +17,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Extra data: open it, compare the Kia Connect end date with the Kia app, and copy the results to the developer.",
   "One car: the app, widgets and Shortcuts still work as before.",
   "Charge: the time left counts down, and the notification arrives near the finish. A fast charger too, if you use one.",
   "Calendar climate: it starts for an event still ahead, not one already under way.",
@@ -1480,6 +1482,35 @@ const g = (o, path) => path.split(".").reduce((a, k) => (a === undefined || a ==
 const nz = (v, f) => (v === undefined || v === null ? f : v);
 
 // Turns Kia's cached status into the same shape the screens already use.
+// Testing: things Kia sends that the app doesn't use yet. Only these fields are read, so nothing here identifies the owner or car.
+async function kiaExtra() {
+  const r = await kiaCall("cmm/gvi", "POST", () => ({
+    vehicleConfigReq: { airTempRange: "0", maintenance: "1", seatHeatCoolOption: "0", vehicle: "1", vehicleFeature: "0" },
+    vehicleInfoReq: { drivingActivty: "0", dtc: "1", enrollment: "1", functionalCards: "0", location: "0", vehicleStatus: "1", weather: "0" },
+    vinKey: [kget(KK.vin)]
+  }));
+  const info = g(r.json, "payload.vehicleInfoList.0") || {};
+  const V = g(info, "lastVehicleInfo.vehicleStatusRpt.vehicleStatus") || {};
+  const en = g(info, "lastVehicleInfo.enrollment") || info.enrollment || g(info, "vehicleConfig.enrollment") || {};
+  const day = (v) => (/^\d{8}/.test(String(v)) ? String(v).slice(4, 6) + "/" + String(v).slice(6, 8) + "/" + String(v).slice(0, 4) : v);
+  const flat = (v) => {
+    if (v === undefined || v === null || v === "") return "";
+    if (typeof v !== "object") return String(day(v));
+    return Object.keys(v).map((k) => { const t = flat(v[k]); return t ? k + " " + t : ""; }).filter(Boolean).join(", ");
+  };
+  const rows = (list) => list.map(([label, v]) => [label, flat(v) || "Not sent by your car"]);
+  const raw = g(V, "evStatus.remainChargeTime");
+  const times = [].concat(raw || []).filter(Boolean).map((t) => "type " + t.remainChargeType + ": " + (g(t, "timeInterval.value") === undefined ? "?" : g(t, "timeInterval.value")) + " min");
+  const sched = g(info, "vehicleConfig.maintenance.maintenanceSchedule");
+  return [
+    ["Kia Connect", rows([["Ends", en.expirationDate], ["Started", en.registrationDate], ["Free period", en.freeServiceDate], ["Status codes", [en.provStatus, en.enrollmentStatus, en.enrollmentType].some((x) => x !== undefined) ? { provisioned: en.provStatus, enrolled: en.enrollmentStatus, type: en.enrollmentType } : ""], ["Ends at mileage", en.expirationMileage]])],
+    ["Charge times", rows([["Each charger type", times.join(", ")]])],
+    ["Windows and warnings", rows([["Windows (1 may mean open)", V.windowStatus], ["Washer fluid low", V.washerFluidStatus], ["Brake fluid low", V.brakeOilStatus], ["Key fob battery low", V.smartKeyBatteryWarning]])],
+    ["Climate extras", rows([["Defrost", g(V, "climate.defrost")], ["Heated wheel and mirrors", g(V, "climate.heatingAccessory")], ["Seats", g(V, "climate.heatVentSeat")], ["Battery warming", g(V, "evStatus.batteryPrecondition")]])],
+    ["Service", rows([["Schedule (miles)", Array.isArray(sched) ? sched.map(flat).join(", ") : sched]])]
+  ];
+}
+
 function kiaParse(j, targets) {
   const info = j.payload && j.payload.vehicleInfoList && j.payload.vehicleInfoList[0];
   if (!info) throw new Error("Kia sent no vehicle data");
@@ -1924,7 +1955,7 @@ async function tableApp() {
   };
   const carRow = () => { if (multiCars()) setting("Car " + SLOT + ": " + CAR_NAME, "Tap to switch cars", col(P.cyan), switchCar); };
   const carsRow = () => setting("Multiple cars: " + (multiCars() ? "on" : "off"), multiCars() ? "Tap to go back to one car" : "For accounts with more than one Kia", null, setupCars);
-  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" || tab === "setup" || tab === "whatsnew" ? "more" : "home"; build(); };
+  const goBack = () => { tab = tab === "carcolor" || tab === "calpick" || tab === "setup" || tab === "whatsnew" || tab === "extra" ? "more" : "home"; build(); };
   // Scriptable tables can't keep a row in place while scrolling, so each screen also ends with a Back button.
   const bottomBack = () => {
     const r = new UITableRow(); r.height = 52;
@@ -2609,6 +2640,32 @@ async function tableApp() {
     setStatus("✓ Version " + verText(x.v) + " installed. Close and reopen the app.");
     await note("Version " + verText(x.v) + " installed", "Close Niro Direct and open it again to use it.");
   };
+  let extra = null, extraSeq = 0; // { car, list } from the last look
+  const openExtra = async () => {
+    const n = ++extraSeq, car = SLOT;
+    tab = "extra"; extra = null; setStatus("Asking Kia…");
+    working++; // no switching cars while this is out
+    let list, err;
+    try { list = await kiaExtra(); } catch (e) { err = e; } finally { working--; }
+    if (n !== extraSeq || car !== SLOT || tab !== "extra") return; // a late answer, for a screen that has been left
+    if (err) setStatus("✕ " + String(err && err.message || err)); else { extra = { car: car, list: list }; setStatus(""); }
+  };
+  const extraTab = () => {
+    homeBtn();
+    btn("← Back to settings", "", null, () => { tab = "more"; status = ""; build(); });
+    if (!extra || extra.car !== SLOT) return;
+    extra.list.forEach(([title, rows]) => {
+      section(title);
+      rows.forEach(([label, v]) => {
+        const r = new UITableRow(); r.height = Math.ceil(v.length / 44) * 18 + 34;
+        const c = r.addText(label, v); c.titleFont = Font.semiboldSystemFont(15); c.titleColor = col(P.text); c.subtitleFont = Font.systemFont(14); c.subtitleColor = col(P.dim); add(r);
+      });
+    });
+    btn("Copy these results", "No login, VIN or location in them", col(P.cyan), () => {
+      Pasteboard.copy(["Extra data, " + verText(APP_VERSION)].concat(...extra.list.map(([t, rows]) => ["", t].concat(rows.map(([l, v]) => l + ": " + v)))).join("\n"));
+      setStatus("✓ Copied");
+    });
+  };
   const moreTab = () => {
     if (!d.empty) homeBtn();
     const account = () => {
@@ -2707,6 +2764,7 @@ async function tableApp() {
       putSet(s); build();
     });
     foldSection("Update car data");
+    if (/beta/.test(APP_VERSION) && !d.empty) setting("Extra data (testing)", "What else Kia sends about your car. Does not wake it.", null, openExtra);
     setting("Refresh", "Reads Kia's saved data. Does not wake the car.", null, refresh);
     setting("Refresh from the car", "Asks the car for fresh data. Wakes it and uses a little 12V battery.", col(P.amber), async () => {
       if (!(await confirm("Refresh from the car?", "This wakes the car and uses a little 12V battery. Do not use it often." + WAKE, "Refresh", false))) return;
@@ -2747,7 +2805,7 @@ async function tableApp() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
     // A new screen starts with its sections closed. The calendar and color lists and the setup guide belong to More, so its open section stays open.
-    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew";
+    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew" || t === "extra";
     if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
     folded = false; lined = false;
@@ -2760,7 +2818,7 @@ async function tableApp() {
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
   }
   function buildRest() {
-    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else moreTab(); }
+    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
     else if (tab === "whatsnew") whatsNewTab(); else { carRow(); moreTab(); }
     if (!d.empty && ["home", "charge", "pre", "lock", "sched"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
