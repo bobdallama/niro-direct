@@ -6,9 +6,13 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.7-beta.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Climate questions now say what will run. Start auto and presets list your defrost and seat settings. Start heat and Start cool send temperature only.",
+  "The battery bar is green, amber or red like the percent, and Start, Stop, Unlock and On are set to teal.",
+  "A low 12V battery now gets its own warning on Home, with what it means.",
+  "New here? You can look around with a made-up car before signing in.",
   "Extra data (testing), under More, Update car data: shows more of what Kia sends, such as the Kia Connect dates. Nothing on it wakes the car.",
   "NEW: MULTIPLE CARS. More than one Kia on your account? Turn it on under More, Car and display. It is off until you do, and nothing changes for one car. Very new and not yet tried on a real two-car account: check the car name before you tap Start or Unlock.",
   "Charging notification, under More, Charging: tells you when charging should be about done, going by the car's own estimate. Choose fast charging only, or all charging. Off until you turn it on.",
@@ -17,6 +21,9 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Start auto and each preset: the question lists the extras you have turned on.",
+  "Home: are Start, Stop, Unlock and On teal or still blue? Check in light and dark mode.",
+  "Signed out: choose Look around without a login, then sign in from there.",
   "Extra data: open it, compare the Kia Connect end date with the Kia app, and copy the results to the developer.",
   "One car: the app, widgets and Shortcuts still work as before.",
   "Charge: the time left counts down, and the notification arrives near the finish. A fast charger too, if you use one.",
@@ -964,7 +971,7 @@ function stageImage(d, W, H, o) {
 }
 
 // Solid battery bar like the app: grey track, fill (amber under 20%, green while charging, white otherwise), limit tick and label.
-function solidBar(d, W, sym, note) {
+function solidBar(d, W, sym, note, levels) {
   const soc = num(d.soc), lim = limitNow(d), chg = d.charging === "on";
   const k = 2, bh = 6, hasL = !!(lim && lim < 100), yo = sym && hasL ? 12 : 0, H = yo + bh + (note ? 18 : hasL ? 13 : 2); // a note needs room for letters that hang down
   const dc = new DrawContext();
@@ -980,7 +987,8 @@ function solidBar(d, W, sym, note) {
     const f = new Path();
     f.addRoundedRect(R(0, yo, Math.max(fw, bh), bh), bh / 2 * k, bh / 2 * k);
     dc.addPath(f);
-    dc.setFillColor(soc !== null && soc < 20 ? col(P.amber) : chg ? col(P.cyan) : new Color(FGH, 0.82));
+    // levels: green, amber or red by the same limits as the percent number
+    dc.setFillColor(levels ? socColor(soc) : soc !== null && soc < 20 ? col(P.amber) : chg ? col(P.cyan) : new Color(FGH, 0.82));
     dc.fillPath();
   }
   if (lim && lim < 100) {
@@ -1711,6 +1719,18 @@ function presetText(p) {
   const m = p.mode === "heat" ? "Heat " + tempText(p.heatTemp) : p.mode === "cool" ? "Cool " + tempText(p.coolTemp) : "Auto, " + tempText(p.heatTemp) + " or " + tempText(p.coolTemp);
   return m + " · " + p.run + " min";
 }
+// What a climate start will do, for the question before it. s holds the settings or preset that will be sent.
+function climateSummary(mode, s) {
+  const list = (a) => { const t = a.filter(Boolean).join(", "); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
+  const heat = list([s.hDef && "defrost", s.hRear && "rear defrost", s.hAcc && "heated wheel and mirrors", s.hDrv && "driver seat heat", s.hPas && "passenger seat heat"]);
+  const cool = list([s.cDrv && "driver seat cooling", s.cPas && "passenger seat cooling"]);
+  const head = mode === "heat" ? "Heat " + tempText(s.heatTemp) : mode === "cool" ? "Cool " + tempText(s.coolTemp) : "Heat " + tempText(s.heatTemp) + " or cool " + tempText(s.coolTemp) + ", picked from the weather";
+  const lines = [head + " for " + (s.run || 10) + " minutes."];
+  if (mode === "heat" && heat) lines.push("With: " + heat);
+  if (mode === "cool" && cool) lines.push("With: " + cool);
+  if (mode !== "heat" && mode !== "cool") { if (heat) lines.push("If heating, with: " + heat); if (cool) lines.push("If cooling, with: " + cool); }
+  return lines.join("\n");
+}
 // mode: "heat", "cool" or "auto". preset, if given, is used in place of the saved settings.
 // Returns { result, mode, temp, outside, v12 }.
 // With skipMild (automations only), result is "mild" and nothing is sent when it is mild outside and that setting is on.
@@ -1735,10 +1755,47 @@ async function autoClimate(mode, cb, status, run, skipMild, preset) {
   return { result: res, mode: m, temp: cb2.temp, outside: outside, v12: v12 };
 }
 let START_TAB = "";
+// A look around without a login. It only draws: it never contacts Kia and saves nothing.
+// Returns true if the person wants to sign in.
+async function demoApp() {
+  const car = { soc: 73, range: 217, plug: "off", charging: "off", cable: 0, power: "unknown", mins: "unknown", limit: 80, limitDc: 80, v12: 81, lock: "locked", climate: "off", open: [], tires: "off", tire: {}, dtc: 0, odo: 20140, updated: new Date().toISOString(), where: "", auto: {}, fetchedAt: Date.now(), offline: false };
+  let signIn = false;
+  const table = new UITable();
+  table.showSeparators = false;
+  const add = (r) => { r.dismissOnSelect = false; r.backgroundColor = col(IS_LIGHT ? "#f2f2f7" : "#1c1c1e"); table.addRow(r); };
+  const say = async (t, m) => { const a = new Alert(); a.title = t; a.message = m; a.addAction("OK"); await a.presentAlert(); };
+  const item = (title, sub, color, onTap, h) => {
+    const r = new UITableRow(); r.height = h || 60;
+    const c = r.addText(title, sub); c.titleFont = Font.semiboldSystemFont(17); c.titleColor = color || col(P.text); c.subtitleFont = Font.systemFont(13); c.subtitleColor = col(P.dim);
+    r.onSelect = onTap; add(r);
+  };
+  const about = (what) => () => say("Made-up car", what + " Nothing is sent from this screen.");
+  item("MADE-UP CAR", "Not a real car. Nothing here reaches Kia.", col(P.amber));
+  const hr = new UITableRow(); hr.height = 180;
+  hr.addImage(stageImage(car, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: "Made-up car", subtitle: "Sample data", pills: true })).centerAligned();
+  add(hr);
+  const bar = solidBar(car, 340, undefined, "Sample data", true), br = new UITableRow();
+  br.height = bar.h + 20; br.addImage(bar.img).centerAligned(); add(br);
+  item("Charge", "Unplugged", null, about("Signed in, you can start and stop charging, set charge limits and see charging history."));
+  item("Climate", "Off", null, about("Signed in, you can heat or cool the car, save presets and start climate before calendar events."));
+  item("Lock", "Locked", col(P.green), about("Signed in, you can lock and unlock. The app asks before unlocking."));
+  item("Widgets and Shortcuts", "Battery, range and lock at a glance", null, about("Signed in, you can add Home Screen and Lock Screen widgets and run commands from Shortcuts."));
+  item("Sign in to Kia", "Uses your own Kia Connect account", col(P.cyan), async () => { signIn = true; await say("Sign in", "Close this screen (top left), and the sign-in appears."); });
+  await table.present(false);
+  return signIn;
+}
 async function tableApp() {
   const note = async (t, m) => { const a = new Alert(); a.title = t; a.message = m; a.addAction("OK"); await a.presentAlert(); };
   const firstRun = !kget(KK.user) && !kcGet(KEY_NAME); // never set up on this iPhone
-  if (!kget(KK.user) || !kget(KK.pass)) { if (!(await kiaSetupCreds())) return; }
+  if (!kget(KK.user) || !kget(KK.pass)) {
+    if (!kget(KK.user)) {
+      const a = new Alert(); a.title = "Niro Direct"; a.message = "Sign in to see your car, or look around first with a made-up one.";
+      a.addAction("Sign in to Kia"); a.addAction("Look around without a login"); a.addCancelAction("Cancel");
+      const i = await a.presentAlert();
+      if (i < 0 || (i === 1 && !(await demoApp()))) return;
+    }
+    if (!(await kiaSetupCreds())) return;
+  }
   if (!kget(KK.sid)) {
     try { await kiaLogin(true); await kiaVehicle(); } catch (e) { await note("Kia sign-in failed", String(e && e.message || e)); }
   }
@@ -1819,7 +1876,12 @@ async function tableApp() {
   };
   const RUN = () => getSet().run || 10;
   const doKiaRun = async (name, q, title, msg, ask) => {
-    if (ask && !(await confirm(title + "?", (msg || "This wakes the car.") + WAKE, title, false))) return;
+    if (ask) {
+      const s = getSet(), p = q && q.preset;
+      if (p) PRESET_KEYS.forEach((k) => { if (p[k] !== undefined) s[k] = p[k]; });
+      const what = q && q.mode ? climateSummary(q.mode, s) + "\n\n" : "";
+      if (!(await confirm(title + "?", what + (what ? "This runs climate from the high-voltage battery." : msg || "This wakes the car.") + WAKE, title, false))) return;
+    }
     try {
       setStatus("⏳ " + title + "…");
       let info = null;
@@ -2003,7 +2065,7 @@ async function tableApp() {
     const ic = hr.addImage(stageImage(d, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: inImg ? CAR_NAME : "", subtitle: subT, pills: isHome, leaf: isHome && eff() && eff().eff > LEAF_EFF ? eff().eff.toFixed(1) + " mi/kWh" : "" }));
     ic.centerAligned();
     add(hr);
-    const b = solidBar(d, 340, undefined, inImg ? "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "") : "");
+    const b = solidBar(d, 340, undefined, inImg ? "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "") : "", true);
     const br = new UITableRow(); br.height = b.h + 20; // with less room some iPhones shrink the whole bar
     br.addImage(b.img).centerAligned();
     add(br);
@@ -2065,7 +2127,7 @@ async function tableApp() {
     const r = new UITableRow(); r.height = 64;
     const im = r.addImage(tblIcon(kind, color, "", filled)); im.widthWeight = 24; im.centerAligned();
     const t = r.addText(title, sub || ""); t.widthWeight = bLabel ? 76 - (bWeight || 26) : 76;
-    if (bLabel) { const b = r.addButton(bLabel); b.titleColor = col(bColor || color); b.rightAligned(); b.widthWeight = bWeight || 26; b.onTap = bFn; }
+    if (bLabel) { const b = r.addButton(bLabel); b.titleColor = col(P.cyan); b.rightAligned(); b.widthWeight = bWeight || 26; b.onTap = bFn; }
     t.titleFont = Font.semiboldSystemFont(17); t.titleColor = col(P.text); t.subtitleFont = Font.systemFont(13); t.subtitleColor = col(P.dim);
     r.onSelect = fn;
     add(r);
@@ -2082,6 +2144,13 @@ async function tableApp() {
     const chIc = d.charging === "on" ? { color: P.cyan, filled: true } : { color: P.cyan, filled: false };
     const nav = (kind, color, filled, title, sub, to, bl, bf) => act(kind, color, filled, title, sub, () => { tab = to; build(); }, bl, bf);
     const chOn = d.charging === "on";
+    const low12 = num(d.v12);
+    if (low12 !== null && low12 < V12_RED) {
+      const r = new UITableRow(); r.height = 92;
+      const c = r.addText("Low 12V battery (" + Math.round(low12) + "%)", "The car may ignore commands until it has been driven. If it keeps getting low, have the battery checked.");
+      c.titleFont = Font.semiboldSystemFont(16); c.titleColor = col(P.red); c.subtitleFont = Font.systemFont(13); c.subtitleColor = col(P.text);
+      add(r); r.backgroundColor = col(P.red, 0.18);
+    }
     nav("bolt", chIc.color, chIc.filled, "Charge", chargeText(d), "charge", chOn ? "Stop" : "Start", () => doCmd(chOn ? "chargeStop" : "chargeStart"));
     nav(climLook(d).kind, climLook(d).color, climOn, "Climate", climateText(d) + outsideText(), "pre", climOn ? "Stop" : "Start", () => climOn ? doCmd("climateOff") : doKia("auto", { mode: "auto" }, "Start auto climate", "This runs climate from the high-voltage battery.", true));
     nav(locked ? "lock" : "unlock", locked ? P.green : P.red, !locked, "Lock", locked ? "Locked" : "Unlocked", "lock", locked ? "Unlock" : "Lock", () => doCmd(locked ? "unlock" : "lock"));
@@ -2307,11 +2376,11 @@ async function tableApp() {
       act("heat", P.amber, false, "Climate is off", "Choose how to start it below", () => {});
       const a0 = a || {};
       btn("Start heat", "Runs " + RUN() + " minutes", col(P.amber), async () => {
-        const t = await askTemp("Start heat", "Confirm the temperature. Runs " + RUN() + " minutes from the high-voltage battery." + WAKE, a0.heatTemp || 72);
+        const t = await askTemp("Start heat", "Confirm the temperature. Runs " + RUN() + " minutes from the high-voltage battery. No defrost or seat heat. Start auto and presets add them." + WAKE, a0.heatTemp || 72);
         if (t !== null) await startClimate(t, "Start heat", true, "heat");
       });
       btn("Start cool", "Runs " + RUN() + " minutes", col(P.cyan), async () => {
-        const t = await askTemp("Start cool", "Confirm the temperature. Runs " + RUN() + " minutes from the high-voltage battery." + WAKE, a0.coolTemp || 70);
+        const t = await askTemp("Start cool", "Confirm the temperature. Runs " + RUN() + " minutes from the high-voltage battery. No seat cooling. Start auto and presets add it." + WAKE, a0.coolTemp || 70);
         if (t !== null) await startClimate(t, "Start cool", true, "cool");
       });
       btn("Start auto", "Picks heat or cool from the weather", null, () => { climModeSet("auto"); return doKia("auto", { mode: "auto" }, "Start auto climate", "This runs climate from the high-voltage battery.", true); });
