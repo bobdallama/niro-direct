@@ -6,10 +6,11 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.7-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.7-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Charging notification, under More, Charging: tells you when charging should be about done, going by the car's own estimate. Choose fast charging only, or all charging. Off until you turn it on.",
+  "Car model, under More, Car and display: choose 2023 and later to see the redesigned Niro EV in the app and the widgets.",
 ];
 
 // ---------- Settings you may edit ----------
@@ -35,7 +36,7 @@ const DEFAULTS = {
   heatTemp: 72, coolTemp: 70, edge: 0, run: 10, mild: false, mildLo: 50, mildHi: 70, units: "F",
   hDef: true, hRear: true, hAcc: true, hDrv: true, hPas: false, cDrv: false, cPas: false,
   calOn: false, lead: 30, every: 15, skipped: "", calOff: [], chargerKw: 1.2, packKwh: 64,
-  price: 0, lowOn: false, lowFrom: 1380, lowTo: 420, lowPrice: 0, chargeNote: "off" // dollars per kWh; low-rate hours in minutes after midnight
+  price: 0, lowOn: false, lowFrom: 1380, lowTo: 420, lowPrice: 0, chargeNote: "off", carModel: "2019" // dollars per kWh; low-rate hours in minutes after midnight
 };
 function getSet() {
   try { if (Keychain.contains(KEY_SET)) return planRates(Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))), new Date()); } catch (e) {}
@@ -734,11 +735,25 @@ function carColorId() {
   try { const v = Keychain.contains(KEY_CARCOLOR) ? Keychain.get(KEY_CARCOLOR) : "white"; return CAR_B64S[v] ? v : "white"; } catch (e) { return "white"; }
 }
 function carColorName() { const id = carColorId(); for (const c of CAR_COLORS) if (c[0] === id) return c[1]; return "Snow White Pearl"; }
+// The 2019 to 2022 pictures are in this script. The 2023 ones are downloaded once, when chosen, and kept in a file on this iPhone.
+const CAR_MODELS = [["2019", "2019 to 2022"], ["2023", "2023 and later"]];
+const carModelId = () => (getSet().carModel === "2023" ? "2023" : "2019");
+const carModelName = () => CAR_MODELS.find((m) => m[0] === carModelId())[1];
+function carFile(color) { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), "niro_car_2023_" + color + ".png"); }
+function savedCar(color) { try { const fm = FileManager.local(), f = carFile(color); return fm.fileExists(f) ? fm.readImage(f) : null; } catch (e) { return null; } }
+async function getCar(color) {
+  if (savedCar(color)) return;
+  const r = new Request(CAR_PICTURES + color + ".png"); r.timeoutInterval = 60;
+  const data = await r.load(), img = r.response && r.response.statusCode === 200 ? Image.fromData(data) : null;
+  if (!img || Math.abs(img.size.width / img.size.height - SIDE_ASPECT) > 0.05) throw new Error("The car picture could not be downloaded. Nothing was changed. Try again later.");
+  FileManager.local().write(carFile(color), data);
+}
 let sideCache = null, sideCacheId = "";
+// Widgets never download. If the 2023 picture is missing, the built-in one is shown.
 function sideImg() {
-  const id = carColorId();
+  const id = carModelId() + carColorId();
   if (!sideCache || sideCacheId !== id) {
-    try { sideCache = Image.fromData(Data.fromBase64String(CAR_B64S[id])); sideCacheId = id; } catch (e) { sideCache = null; }
+    try { sideCache = (carModelId() === "2023" && savedCar(carColorId())) || Image.fromData(Data.fromBase64String(CAR_B64S[carColorId()])); sideCacheId = id; } catch (e) { sideCache = null; }
   }
   return sideCache;
 }
@@ -869,7 +884,8 @@ function stageImage(d, W, H, o) {
     const tr = d.tire || {}, tireBad = d.tires === "on";
     const P_ = (fx, fy) => [cx + cw * fx, cy + ch * fy];
     const c12 = v === null ? P.dim : v < V12_RED ? P.red : v < V12_AMBER ? P.amber : P.dim;
-    const tp = tr.fl ? [0.45, 0.765] : tr.fr ? [0.90, 0.88] : tr.rr ? [0.30, 0.90] : [tireBad ? 0.10 : 0.45, tireBad ? 0.77 : 0.765];
+    const m23 = carModelId() === "2023";
+    const tp = tr.fl ? (m23 ? [0.42, 0.79] : [0.45, 0.765]) : tr.fr ? [0.90, 0.88] : tr.rr ? [0.30, 0.90] : [tireBad ? 0.10 : 0.45, tireBad ? (m23 ? 0.67 : 0.77) : 0.765];
     const dn = doors[0] || "", dp = doors.length && !/left/i.test(dn) ? [0.52, 0.20] : [0.21, 0.47];
     const hb = op.indexOf("Hood") !== -1, trb = op.indexOf("Trunk") !== -1;
     // One left-aligned column under the battery %. Each dashed line runs straight out of its pill, then turns 45 degrees to its target.
@@ -881,7 +897,7 @@ function stageImage(d, W, H, o) {
       { t: doors.length ? (doors.length === 1 ? "Door open" : doors.length + " doors open") : "Doors closed", c: doors.length ? P.red : P.dim, bad: doors.length > 0, f: dp },
       { t: lt, c: lockC, bad: true, f: [0.30, 0.40] },
       { t: tireBad ? "Low tire" : "Tires OK", c: tireBad ? P.red : P.dim, bad: tireBad, f: tp },
-      { t: st, c: plug ? P.cyan : P.dim, bad: plug, f: [0.92, 0.51] }
+      { t: st, c: plug ? P.cyan : P.dim, bad: plug, f: m23 ? [0.81, 0.51] : [0.92, 0.51] }
     ];
     if (chg && timeLeft(d)) col_.push({ t: timeLeft(d) + " left", c: P.cyan, bad: true, f: null }); // on its own line, to stay clear of the car
     if (swap && o.pills) col_.forEach((it, i) => {
@@ -2341,6 +2357,30 @@ async function tableApp() {
       add(r);
     });
   };
+  // The picture can be missing on a new iPhone, because settings move over but files may not. Fetched in the background, so nothing waits for it.
+  let carMissing = false;
+  const fetchCar = async () => {
+    if (carModelId() !== "2023" || savedCar(carColorId())) return;
+    try { await getCar(carColorId()); sideCache = null; carMissing = false; } catch (e) { carMissing = true; }
+    build();
+  };
+  const pickCar = async (model, color, done) => {
+    try {
+      if (model === "2023" && !savedCar(color)) { setStatus("Getting the car picture…"); await getCar(color); }
+      const s = getSet(); s.carModel = model; putSet(s);
+      Keychain.set(KEY_CARCOLOR, color); sideCache = null; carMissing = false; setStatus(done);
+    } catch (e) { setStatus(""); await fail(e); }
+  };
+  const pickModel = async () => {
+    const i = await choose("Car model", "This only changes the picture. The 2023 one is downloaded from this app's GitHub page once, then kept on this iPhone.", CAR_MODELS.map((m) => m[1]));
+    if (i >= 0) await pickCar(CAR_MODELS[i][0], carColorId(), "✓ Car model: " + CAR_MODELS[i][1]);
+  };
+  const swatch = (hex) => {
+    const dc = new DrawContext(); dc.size = new Size(240, 117); dc.opaque = false; dc.respectScreenScale = false;
+    dc.setFillColor(new Color(hex)); dc.fillEllipse(new Rect(82, 20, 77, 77));
+    dc.setStrokeColor(col(P.dim, 0.6)); dc.setLineWidth(2); dc.strokeEllipse(new Rect(82, 20, 77, 77));
+    return dc.getImage();
+  };
   const carColorTab = () => {
     homeBtn();
     btn("← Back to settings", "", null, () => { tab = "more"; build(); });
@@ -2348,10 +2388,10 @@ async function tableApp() {
     const cur = carColorId();
     CAR_COLORS.forEach((c) => {
       const r = new UITableRow(); r.height = 70;
-      try { const im = Image.fromData(Data.fromBase64String(CAR_B64S[c[0]])); const ic = r.addImage(im); ic.widthWeight = 38; ic.leftAligned(); } catch (e) { const ic = r.addText(""); ic.widthWeight = 38; }
+      try { const im = carModelId() === "2023" ? savedCar(c[0]) || swatch(c[2]) : Image.fromData(Data.fromBase64String(CAR_B64S[c[0]])); const ic = r.addImage(im); ic.widthWeight = 38; ic.leftAligned(); } catch (e) { const ic = r.addText(""); ic.widthWeight = 38; }
       const nm = r.addText(c[1], c[0] === "white" ? "Default" : ""); nm.titleFont = Font.semiboldSystemFont(16); nm.titleColor = col(P.text); nm.subtitleFont = Font.systemFont(12); nm.subtitleColor = col(P.dim); nm.widthWeight = 50;
       const ck = r.addText(c[0] === cur ? "✓" : ""); ck.titleFont = Font.boldSystemFont(20); ck.titleColor = col(P.cyan); ck.rightAligned(); ck.widthWeight = 12;
-      r.onSelect = () => { Keychain.set(KEY_CARCOLOR, c[0]); sideCache = null; build(); };
+      r.onSelect = () => pickCar(carModelId(), c[0], "");
       add(r);
     });
   };
@@ -2380,6 +2420,7 @@ async function tableApp() {
   const setupTab = () => {
     section("Setup guide", "You're signed in and ready to go. Everything below is optional, and you can come back here from More.");
     const goMore = (sec) => { openSecs[sec] = true; tab = "more"; build(); };
+    setting("Pick your car model", "Now: " + carModelName(), null, pickModel);
     setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
     setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again."));
     setting("Warm or cool the car before events", "Calendar climate is " + (getSet().calOn ? "on" : "off") + ". It needs two shortcuts.", null, () => goMore("Calendar climate"));
@@ -2448,6 +2489,7 @@ async function tableApp() {
       const r = await askText("Car name", "What should the app call your car?", [{ ph: "Name", val: CAR_NAME }]);
       if (r && r[0]) { kset(KEY_NAME, r[0]); CAR_NAME = r[0]; build(); }
     });
+    setting("Car model: " + carModelName(), carMissing ? "The 2023 picture could not be downloaded, so the built-in car is shown. The app tries again when you open it." : "Changes the car picture in this app and the widgets", carMissing ? col(P.amber) : null, pickModel);
     setting("Car color: " + carColorName(), "Used in this app and the widgets", null, () => { tab = "carcolor"; build(); });
     setting("Widget theme: " + themePref(), "This screen follows your iPhone. Widgets use this setting.", null, async () => {
       const i = await choose("Theme", "", ["Auto", "Light", "Dark"]);
@@ -2460,6 +2502,13 @@ async function tableApp() {
     setting("Maps app: " + mapApp()[1], mapApp()[0] === "abrp" ? "Plans charging stops for event directions. Find my car uses Apple Maps." : "Used for event directions and Find my car", null, async () => {
       const i = await choose("Maps app", "Pick one that is installed on this iPhone.", MAP_APPS.map((m) => m[1]));
       if (i >= 0) { const s = getSet(); s.maps = MAP_APPS[i][0]; putSet(s); setStatus("✓ Maps app: " + mapApp()[1]); }
+    });
+    setting("Picture credits", "The 2023 car picture", null, async () => {
+      const a = new Alert(); a.title = "Picture credits";
+      a.message = "The 2023 and later car is based on a photo by Harvey Bold, from Wikimedia Commons, used under the CC BY 4.0 license.\n\nIt was cut out, flipped, recolored and made smaller, its license plates were removed and its windows darkened.";
+      a.addAction("See the photo"); a.addAction("See the license"); a.addCancelAction("Close");
+      const i = await a.presentAlert();
+      if (i === 0) Safari.open("https://commons.wikimedia.org/wiki/File:2023_KIA_Niro_3_EV_-_68kWh_(201PS)_Electric_-_Infra_Red_-_04-2024,_Front.jpg"); else if (i === 1) Safari.open("https://creativecommons.org/licenses/by/4.0/");
     });
     foldSection("Calendar climate");
     const offN = (getSet().calOff || []).length;
@@ -2562,6 +2611,7 @@ async function tableApp() {
   if (tab === "sched") loadEvents();
   build();
   quietCheck();
+  fetchCar();
   await table.present(false);
 }
 
@@ -2776,6 +2826,7 @@ const SHORTCUT_TIMER = "https://www.icloud.com/shortcuts/6666ff5a41b94062a133c28
 
 // ---------- App updates ----------
 // Runs when the app opens and when tapped, never from widgets or Shortcuts. Reads this app's public GitHub page and sends nothing about you or the car.
+const CAR_PICTURES = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/car-pictures/2023/";
 const DONATE_URL = "https://ko-fi.com/bobdallama";
 const UPDATE_URL = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/";
 // Regular versions are in the main folder and betas in the beta folder. Each has a README with a Versions list.

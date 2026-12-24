@@ -130,6 +130,9 @@ Shortcuts and links cannot unlock the car. Unlocking works only inside the app, 
 - Commands take 10 to 30 seconds because the car has to wake.
 - The car picture is a 2019 to 2022 style Niro EV.
 
+## Picture credits
+The 2023 and later car pictures are based on ["2023 KIA Niro 3 EV - 68kWh (201PS) Electric - Infra Red - 04-2024, Front"](https://commons.wikimedia.org/wiki/File:2023_KIA_Niro_3_EV_-_68kWh_(201PS)_Electric_-_Infra_Red_-_04-2024,_Front.jpg) by Harvey Bold, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: cut out, flipped, license plates removed, windows darkened, recolored and made smaller. These pictures stay under CC BY 4.0.
+
 ## Donate
 <a href="https://ko-fi.com/bobdallama"><img src="images/ko-fi-button.png" alt="Buy me a Ko-fi 🙂" height="48"></a>
 
