@@ -1,6 +1,6 @@
 # Niro Direct: new user guide
 
-For version 1.8 beta 4. Screenshots are previews drawn from the app's code with made-up data, so your iPhone may look a little different.
+For version 1.8 beta 5. Screenshots are previews drawn from the app's code with made-up data, so your iPhone may look a little different.
 
 ## What Niro Direct is
 
@@ -104,6 +104,7 @@ flowchart LR
 Tap the **Charge** row on Home.
 
 - **Start charging** asks first. **Stop charging** does not.
+- **Level 1 estimate**: while the car is not charging, a line shows about how long a Level 1 outlet would take to reach your home charger limit. Treat it as rough.
 - **Charge limits**: set **Home charger (AC)** and **Fast charger (DC)** from 50% to 100%, then tap **Save limits**. Nothing is sent until you do.
 - **Charging level and time left**: shown when it can be worked out. The time is the car’s estimate, or the app’s own if the car sends none.
 - **Low-rate hours**: turn it on and set the hours and price, or use **Find my plan**. You get a warning when you tap Start outside those hours. It does not delay charging; set that on the car’s screen.
@@ -168,6 +169,21 @@ Home Screen widgets come in small, medium and large. Set **Parameter** to `car` 
 The standard widget has charge, climate, lock and calendar buttons; medium and large also have a refresh arrow. A button opens the matching screen and sends nothing. Widgets do not wake the car. iOS decides when they update, so check the age shown.
 
 <p><img src="images/guide/widgets.png" alt="Home Screen widgets in three sizes and the three Lock Screen widgets" width="700"></p>
+
+### Lock Screen looks
+
+Edit a Lock Screen widget and type one of these words in **Parameter**. Leave it empty for the battery widget.
+
+| Parameter | What it shows |
+| --- | --- |
+| `charge` | Battery percent, and time left while charging |
+| `climate` | On, off, or OLD when an "on" report is over 30 minutes old |
+| `lock` | Locked, UNLKD, or how many doors are open |
+| `calendar` | When climate starts, or the next event's time; no names or places |
+
+Tapping one opens that screen and sends nothing. Car readings show when they were taken.
+
+<p><img src="images/guide/lock-looks.png" alt="Lock Screen widgets for charge, climate, lock and calendar" width="700"></p>
 
 ### Shortcuts and Siri
 

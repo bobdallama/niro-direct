@@ -6,9 +6,11 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.4"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Charge screen: before charging starts, see about how long a Level 1 outlet would take to reach your home charger limit.",
+  "NEW: Lock Screen looks. Edit a Lock Screen widget and set Parameter to charge, climate, lock or calendar. Tapping it opens that screen; nothing is sent from the widget.",
   "Driving: tap 7 days, This month or Last month to see each day and trip.",
   "NEW: Driving, on Home. Get your trips from My Trips on owners.kia.com to see miles, efficiency, energy use and regeneration by week and month.",
   "Climate stuck on: a report more than 30 minutes old now reads May be off by now. If Stop isn't confirmed, the app asks the car and only says it's off when the car does.",
@@ -25,6 +27,8 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Charge: before plugging into Level 1, note the app's estimate, then compare it with the car's own time.",
+  "Lock Screen: add widgets with Parameter charge, climate, lock and calendar. Check they read correctly, and that tapping each opens its screen.",
   "Driving: tap Get trips, open My Trips, tap X, and compare the numbers with the website.",
   "Climate: after a drive, does it ever show May be off by now? Tap Stop and note what the app says.",
   "Charge, Batteries and efficiency: your earlier readings are still there.",
@@ -178,6 +182,14 @@ function fastNow(d) {
   return (m !== null && soc !== null && lim !== null && lim - soc >= 5 && (lim - soc) / 100 * getSet().packKwh / (m / 60) > FAST_KW);
 }
 // The limit that applies now: the fast charger (DC) one on a fast charger, else the home (AC) one.
+// Minutes to reach the home charger limit on a Level 1 outlet (about 1.2 kW into the battery, as in the app's other estimates).
+// Null while charging, at the limit, or with no battery reading.
+const L1_KW = 1.2;
+function level1Mins(d) {
+  const soc = num(d.soc), lim = num(d.limit) !== null ? num(d.limit) : 100;
+  if (d.charging === "on" || soc === null || soc >= lim) return null;
+  return Math.round((lim - soc) / 100 * getSet().packKwh / L1_KW * 60);
+}
 function limitNow(d) { const dc = num(d.limitDc); return dc !== null && fastNow(d) ? dc : num(d.limit); }
 // Charging level: 3 is known from the cable. 1 and 2 are told apart by the average power needed to reach the limit in the car's
 // own time left (about 1.2 kW against 7). 0 when it can't be told, such as close to the limit, where rounding spoils the math.
@@ -1182,18 +1194,94 @@ function largeStageWidget(d) {
   return w;
 }
 
+// ---------- Lock Screen looks, chosen with the widget's Parameter: charge, climate, lock or calendar ----------
+// Each shows one thing and opens its screen when tapped. Nothing is sent from the widget.
+const LOCK_LOOKS = { charge: "charge", climate: "pre", lock: "lock", calendar: "sched" };
+function lockLook(d, look) {
+  const at = (t) => (isNaN(t) ? "" : clock(new Date(t)).replace(/ ([AP])M$/, (m, x) => x.toLowerCase())); // "9:05a"
+  const seen = Date.parse(d.updated), when = isNaN(seen) ? "" : clock(new Date(seen));
+  // A time of day alone would look current for a report from an earlier day.
+  const old = !isNaN(seen) && new Date(seen).toDateString() !== new Date().toDateString();
+  const asOf = isNaN(seen) ? "time ?" : old ? (new Date(seen).getMonth() + 1) + "/" + new Date(seen).getDate() : at(seen);
+  const asOfLong = isNaN(seen) ? "Report time unknown" : "As of " + (old ? asOf : when);
+  // Only a recent report is worded as what is happening now.
+  const live = !d.offline && Date.now() - seen < CLIM_STALE_MIN * 60000;
+  const soc = num(d.soc), lim = limitNow(d);
+  if (look === "charge") {
+    const on = d.charging === "on", left = live ? timeLeft(d) : "", pct = soc !== null ? soc + "%" : "--";
+    const state = on ? (live ? "Charging" : "Was charging") : d.plug === "on" ? (live ? "Plugged in" : "Was plugged in") : live ? "Unplugged" : "Was unplugged";
+    return { icon: on && live ? "bolt.fill" : d.plug === "on" ? "powerplug.fill" : "bolt", word: pct, small: on && left ? left : asOf,
+      title: state + (on && left ? " · " + left + " left" : ""),
+      sub: pct + (lim !== null ? " · limit " + lim + "%" : "") + " · " + asOfLong.replace(/^As/, "as").replace(/^Report/, "report"),
+      line: pct + " " + state.toLowerCase() + (on && left ? ", " + left : " · " + asOf) };
+  }
+  if (look === "climate") {
+    const said = d.climateSaid !== false && !!d.climate && d.climate !== "unknown" && d.climate !== "unavailable";
+    const on = said && climateOnNow(d), stale = on && (climateStale(d) || isNaN(seen)), t = num(d.ctemp);
+    const word = !said ? "?" : stale ? "OLD" : on ? (t !== null ? toUnit(t) + "°" : "ON") : "OFF";
+    const title = !said ? "Climate unknown" : stale ? "May be off by now" : on ? "Climate on" + (t !== null ? " · " + toUnit(t) + "°" : "") : "Climate off";
+    return { icon: on && climLook(d).kind === "cool" ? "snowflake" : "flame" + (on && !stale ? ".fill" : ""), word: word, small: asOf,
+      title: title, sub: asOfLong,
+      line: (!said ? "climate unknown" : stale ? "climate may be off" : on ? "climate on" : "climate off") + " · " + asOf };
+  }
+  if (look === "lock") {
+    const open = d.open || [], locked = d.lock === "locked", bad = !locked || open.length > 0;
+    const title = (locked ? "Locked" : "Unlocked") + (open.length ? " · " + (open.length === 1 ? open[0] + " open" : open.length + " open") : "");
+    return { icon: bad ? "lock.open.fill" : "lock.fill", word: !locked ? "UNLKD" : open.length ? open.length + " OPEN" : "LOCKED", small: asOf,
+      title: title, sub: asOfLong,
+      line: (locked ? (open.length ? "locked, door open" : "locked") : "unlocked") + " · " + asOf };
+  }
+  // Calendar. No event names or places: anyone can read a Lock Screen.
+  const cal = d.cal || {};
+  if (!cal.on) return { icon: "calendar", word: "OFF", small: "", title: "Calendar climate off", sub: "Turn it on in Schedules", line: "calendar climate off" };
+  if (cal.err) return { icon: "calendar", word: "?", small: "", title: "Calendar not read", sub: "Open the app to check access", line: "calendar not read" };
+  if (!cal.next) return { icon: "calendar", word: "NONE", small: "", title: "No event to warm for", sub: "Next 24 hours", line: "no climate events" };
+  const start = cal.next.start ? at(cal.next.start) : "", ev = clock(new Date(cal.next.when));
+  return { icon: "calendar", word: start || at(cal.next.when), small: start ? "start" : "event",
+    title: start ? "Climate from " + clock(new Date(cal.next.start)) : "Event at " + ev, sub: start ? "Event at " + ev : "Calendar climate on",
+    line: start ? "climate from " + clock(new Date(cal.next.start)) : "event " + ev };
+}
+function lockLookWidget(d, family, look) {
+  const w = new ListWidget(), v = lockLook(d, look);
+  if (family === "accessoryInline") { w.addText(NAME + " " + v.line); return w; }
+  w.addAccessoryWidgetBackground = true;
+  const centered = (parent) => { const r = parent.addStack(); r.addSpacer(); return r; };
+  const text = (parent, str, font) => { const t = parent.addText(str); t.font = font; t.lineLimit = 1; t.minimumScaleFactor = 0.6; return t; };
+  const icon = (parent, size) => { const img = symbol(v.icon, size); if (!img) return; const im = parent.addImage(img); im.imageSize = new Size(size, size); im.tintColor = Color.white(); };
+  if (family === "accessoryCircular") {
+    w.setPadding(2, 2, 2, 2);
+    const a = centered(w); icon(a, 17); a.addSpacer();
+    const b = centered(w); text(b, v.word, Font.boldSystemFont(13)); b.addSpacer();
+    if (v.small) { const c = centered(w); text(c, v.small, Font.mediumSystemFont(9)); c.addSpacer(); }
+    return w;
+  }
+  w.setPadding(4, 8, 4, 8);
+  const top = w.addStack();
+  top.centerAlignContent();
+  icon(top, 16);
+  top.addSpacer(6);
+  text(top, v.title, Font.boldSystemFont(14));
+  top.addSpacer();
+  w.addSpacer(3);
+  text(w, v.sub, Font.mediumSystemFont(11));
+  return w;
+}
+
 function buildWidget(d, family, style) {
   let w;
+  const want = style !== undefined ? style : PARAM;
+  const look = family.indexOf("accessory") === 0 && LOCK_LOOKS.hasOwnProperty(want) ? want : "";
   const car = (style !== undefined ? style : PARAM) === "car";
   const classic = (style !== undefined ? style : PARAM) === "classic";
   if (d.empty) w = emptyWidget(d, family);
+  else if (look) w = lockLookWidget(d, family, look);
   else if (family === "accessoryCircular") w = circularWidget(d);
   else if (family === "accessoryRectangular") w = rectangularWidget(d);
   else if (family === "accessoryInline") w = inlineWidget(d);
   else if (family === "small") w = classic ? smallWidget(d) : car ? smallCarWidget(d) : smallStageWidget(d);
   else if (family === "large" || family === "extraLarge") w = classic ? largeWidget(d) : largeStageWidget(d);
   else w = classic ? mediumWidget(d) : car ? mediumCarWidget(d) : mediumStageWidget(d);
-  w.url = URLScheme.forRunningScript() + (multiCars() ? (URLScheme.forRunningScript().indexOf("?") === -1 ? "?" : "&") + "car=" + SLOT : "");
+  w.url = look && !d.empty ? tabUrl(LOCK_LOOKS[look]) : URLScheme.forRunningScript() + (multiCars() ? (URLScheme.forRunningScript().indexOf("?") === -1 ? "?" : "&") + "car=" + SLOT : "");
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MIN * 60000);
   return w;
 }
@@ -2315,6 +2403,8 @@ async function tableApp() {
     homeBtn();
     const on = d.charging === "on";
     act("bolt", P.cyan, on, on ? COMMANDS.chargeStop.label : COMMANDS.chargeStart.label, chargeText(d), () => doCmd(on ? "chargeStop" : "chargeStart"));
+    const l1 = level1Mins(d);
+    if (l1 !== null) kv("Level 1 to " + (num(d.limit) !== null ? num(d.limit) : 100) + "%", "about " + (l1 >= 600 ? Math.round(l1 / 60) + " h" : hm(Math.max(5, Math.round(l1 / 5) * 5))));
     section("Charge limits");
     const LSTEPS = [50, 60, 70, 80, 90, 100];
     const curAC = num(d.limit), curDC = num(d.limitDc);
@@ -2815,7 +2905,7 @@ async function tableApp() {
     if (multiCars()) setting("How multiple cars work", "Widgets and Shortcuts", null, () => note("Multiple cars", MULTI_HELP));
     setting("Pick your car model", "Now: " + carModelName(), null, pickModel);
     setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
-    setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again."));
+    setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again.\n\nLock Screen looks: with the widget still being edited, set Parameter to charge, climate, lock or calendar for one that shows just that and opens its screen. Leave it empty for the battery."));
     setting("Warm or cool the car before events", "Calendar climate is " + (getSet().calOn ? "on" : "off") + ". It needs two shortcuts.", null, () => goMore("Calendar climate"));
     setting("Lock when you walk away", "Uses a Shortcuts automation", null, () => goMore("Walk-away lock"));
     setting("Require Face ID", "Uses the iPhone's own app lock", null, () => note("Require Face ID", "Anyone holding your unlocked iPhone can open this app and unlock the car. To prevent that, use the iPhone's own app lock (iOS 18 or later):\n\n1. Go to your Home Screen.\n2. Touch and hold the Scriptable icon.\n3. Tap Require Face ID.\n\nThis locks all of Scriptable. Afterward, check that your widgets and automations still work."));
@@ -3561,7 +3651,13 @@ if (!slot) {
   // Calendar icon: yellow when Calendar climate is on, filled when it has an event to start climate for in the next 24 hours.
   const s = getSet();
   d.cal = { on: !!s.calOn, n: 0 };
-  if (s.calOn) { try { if (await nextEvent(s, 1440, new Date(), true)) d.cal.n = 1; } catch (e) {} }
+  if (s.calOn) {
+    try {
+      const ev = await nextEvent(s, 1440, new Date(), true);
+      // With a drive time from Shortcuts, also when an automation may start climate.
+      if (ev) { const drive = savedDrives()[ev.key]; d.cal.n = 1; d.cal.next = { when: ev.when.getTime(), start: typeof drive === "number" ? preheatWindow(ev.when, drive, s).from.getTime() : 0 }; }
+    } catch (e) { d.cal.err = true; }
+  }
   Script.setWidget(buildWidget(d, config.widgetFamily || "medium"));
 } else if (args.queryParameters && String(args.queryParameters.action) === "refresh") {
   if (kget(KK.user)) await loadDirect();
