@@ -6,6 +6,8 @@ A native iPhone app and home-screen widgets for a Kia Niro EV (built around a 20
 
 **For the Niro EV only.** Please don't use this with the hybrid or plug-in hybrid. It hasn't been tested with them, and starting climate could run the gas engine, which is dangerous in a closed garage.
 
+**New here?** Read the [new user guide](GUIDE.md), with pictures. It covers the newest beta, so some features in it are not in the regular version yet.
+
 ## Install
 You need an iPhone and a US Kia account with Kia Connect turned on. It takes about 5 minutes.
 1. Install **Scriptable** from the App Store.

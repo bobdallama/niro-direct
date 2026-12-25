@@ -4,6 +4,8 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 **The newest beta is 1.8 beta 4.** It has everything in 1.6, the regular version, plus the changes below.
 
+**New here?** Read the [new user guide](../GUIDE.md), with pictures.
+
 ## Install
 **If your version has Beta updates under More:** turn it on there, then tap **Install**.
 
