@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 5.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 6.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -16,8 +16,9 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Testers: please check (1.8 beta 5)
+## Testers: please check (1.8 beta 6)
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
+- [ ] Lock Screen: add circles with Parameter `lock icon` and `climate icon`. Check the symbols are easy to read and match the car.
 - [ ] Charge: before plugging into Level 1, note the app's estimate, then compare it with the car's own time.
 - [ ] Lock Screen: add widgets with Parameter `charge`, `climate`, `lock` and `calendar`. Check they read correctly, and that tapping each opens its screen.
 - [ ] **Driving**, on Home: tap **Get trips**, open My Trips, scroll to the last trip, tap X, and compare the numbers with the website.
@@ -38,6 +39,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.6**: Simpler Lock Screen circles: set the Parameter to `lock icon` or `climate icon` for just a symbol.
 - **1.8-beta.5**: **NEW: Lock Screen looks.** Set a Lock Screen widget's Parameter to `charge`, `climate`, `lock` or `calendar` for one that shows just that and opens its screen. The Charge screen estimates the Level 1 charging time before you start.
 - **1.8-beta.4**: **NEW: Driving**, on Home. Get your trips from My Trips on owners.kia.com to see miles, efficiency, energy use and regeneration by week and month. Batteries and efficiency shows what the energy went on. Tap a week or month to see each trip.
 - **1.8-beta.3**: When the car's report is more than 30 minutes old, climate reads May be off by now. A Stop that isn't confirmed asks the car and only reports it off when the car says so. Battery use is now called Batteries and efficiency.

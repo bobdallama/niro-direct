@@ -6,9 +6,10 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.6"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Simpler Lock Screen circles: set Parameter to lock icon or climate icon for just a symbol.",
   "Charge screen: before charging starts, see about how long a Level 1 outlet would take to reach your home charger limit.",
   "NEW: Lock Screen looks. Edit a Lock Screen widget and set Parameter to charge, climate, lock or calendar. Tapping it opens that screen; nothing is sent from the widget.",
   "Driving: tap 7 days, This month or Last month to see each day and trip.",
@@ -27,6 +28,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Lock Screen: add circles with Parameter lock icon and climate icon. Check the symbols are easy to read and match the car.",
   "Charge: before plugging into Level 1, note the app's estimate, then compare it with the car's own time.",
   "Lock Screen: add widgets with Parameter charge, climate, lock and calendar. Check they read correctly, and that tapping each opens its screen.",
   "Driving: tap Get trips, open My Trips, tap X, and compare the numbers with the website.",
@@ -1241,10 +1243,41 @@ function lockLook(d, look) {
     title: start ? "Climate from " + clock(new Date(cal.next.start)) : "Event at " + ev, sub: start ? "Event at " + ev : "Calendar climate on",
     line: start ? "climate from " + clock(new Date(cal.next.start)) : "event " + ev };
 }
-function lockLookWidget(d, family, look) {
+// "lock icon" and "climate icon": the circle with only a symbol. It has no room for the report's age, so a report
+// more than a day old, or with no time, shows a question mark rather than a state.
+const ICON_MAX_AGE_MIN = 24 * 60;
+function plainIcon(d, look) {
+  const seen = Date.parse(d.updated);
+  if (isNaN(seen) || Date.now() - seen > ICON_MAX_AGE_MIN * 60000) return "questionmark";
+  if (look === "lock") return d.lock === "locked" && !(d.open || []).length ? "lock.fill" : "lock.open.fill";
+  if (d.climateSaid === false || !d.climate || d.climate === "unknown" || d.climate === "unavailable") return "questionmark";
+  if (!climateOnNow(d)) return "flame"; // outline: off
+  if (climateStale(d)) return "questionmark";
+  return climLook(d).kind === "cool" ? "snowflake" : "flame.fill";
+}
+function lockLookWidget(d, family, look, iconOnly) {
   const w = new ListWidget(), v = lockLook(d, look);
   if (family === "accessoryInline") { w.addText(NAME + " " + v.line); return w; }
   w.addAccessoryWidgetBackground = true;
+  if (iconOnly && family === "accessoryCircular") {
+    w.setPadding(0, 0, 0, 0);
+    const name = plainIcon(d, look), img = symbol(name, 30);
+    // Climate off is also dimmed, because an outline and a filled flame look alike at this size.
+    if (img) {
+      const v = w.addStack();
+      v.layoutVertically();
+      v.addSpacer();
+      const h = v.addStack();
+      h.addSpacer();
+      const im = h.addImage(img);
+      im.imageSize = new Size(30, 30);
+      im.tintColor = Color.white();
+      if (name === "flame") im.imageOpacity = 0.45;
+      h.addSpacer();
+      v.addSpacer();
+      return w;
+    }
+  }
   const centered = (parent) => { const r = parent.addStack(); r.addSpacer(); return r; };
   const text = (parent, str, font) => { const t = parent.addText(str); t.font = font; t.lineLimit = 1; t.minimumScaleFactor = 0.6; return t; };
   const icon = (parent, size) => { const img = symbol(v.icon, size); if (!img) return; const im = parent.addImage(img); im.imageSize = new Size(size, size); im.tintColor = Color.white(); };
@@ -1270,11 +1303,13 @@ function lockLookWidget(d, family, look) {
 function buildWidget(d, family, style) {
   let w;
   const want = style !== undefined ? style : PARAM;
-  const look = family.indexOf("accessory") === 0 && LOCK_LOOKS.hasOwnProperty(want) ? want : "";
+  const bare = String(want || "").match(/^(lock|climate) ?icon$/);
+  const name = bare ? bare[1] : want;
+  const look = family.indexOf("accessory") === 0 && LOCK_LOOKS.hasOwnProperty(name) ? name : "";
   const car = (style !== undefined ? style : PARAM) === "car";
   const classic = (style !== undefined ? style : PARAM) === "classic";
   if (d.empty) w = emptyWidget(d, family);
-  else if (look) w = lockLookWidget(d, family, look);
+  else if (look) w = lockLookWidget(d, family, look, !!bare);
   else if (family === "accessoryCircular") w = circularWidget(d);
   else if (family === "accessoryRectangular") w = rectangularWidget(d);
   else if (family === "accessoryInline") w = inlineWidget(d);
@@ -2905,7 +2940,7 @@ async function tableApp() {
     if (multiCars()) setting("How multiple cars work", "Widgets and Shortcuts", null, () => note("Multiple cars", MULTI_HELP));
     setting("Pick your car model", "Now: " + carModelName(), null, pickModel);
     setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
-    setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again.\n\nLock Screen looks: with the widget still being edited, set Parameter to charge, climate, lock or calendar for one that shows just that and opens its screen. Leave it empty for the battery."));
+    setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again.\n\nLock Screen looks: with the widget still being edited, set Parameter to charge, climate, lock or calendar for one that shows just that and opens its screen. For just a symbol in the circle, type lock icon or climate icon. Leave it empty for the battery."));
     setting("Warm or cool the car before events", "Calendar climate is " + (getSet().calOn ? "on" : "off") + ". It needs two shortcuts.", null, () => goMore("Calendar climate"));
     setting("Lock when you walk away", "Uses a Shortcuts automation", null, () => goMore("Walk-away lock"));
     setting("Require Face ID", "Uses the iPhone's own app lock", null, () => note("Require Face ID", "Anyone holding your unlocked iPhone can open this app and unlock the car. To prevent that, use the iPhone's own app lock (iOS 18 or later):\n\n1. Go to your Home Screen.\n2. Touch and hold the Scriptable icon.\n3. Tap Require Face ID.\n\nThis locks all of Scriptable. Afterward, check that your widgets and automations still work."));

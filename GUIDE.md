@@ -1,6 +1,6 @@
 # Niro Direct: new user guide
 
-For version 1.8 beta 5. Screenshots are previews drawn from the app's code with made-up data, so your iPhone may look a little different.
+For version 1.8 beta 6. Screenshots are previews drawn from the app's code with made-up data, so your iPhone may look a little different.
 
 ## What Niro Direct is
 
@@ -184,6 +184,20 @@ Edit a Lock Screen widget and type one of these words in **Parameter**. Leave it
 Tapping one opens that screen and sends nothing. Car readings show when they were taken.
 
 <p><img src="images/guide/lock-looks.png" alt="Lock Screen widgets for charge, climate, lock and calendar" width="700"></p>
+
+**Just a symbol:** type `lock icon` or `climate icon` for a circle with no words.
+
+| Symbol | Meaning |
+| --- | --- |
+| Closed lock | Locked, with everything shut |
+| Open lock | Unlocked, or a door, hood or trunk is open |
+| Filled flame or snowflake | Climate on (snowflake if cooling) |
+| Faded outline flame | Climate off |
+| Question mark | Not known, or too old to trust |
+
+No time is shown, so a lock symbol can be up to 24 hours old. Open the app to check.
+
+<p><img src="images/guide/lock-icons.png" alt="Icon-only Lock Screen circles: locked, unlocked, climate off, climate on and not known" width="700"></p>
 
 ### Shortcuts and Siri
 
