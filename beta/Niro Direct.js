@@ -6,9 +6,11 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.4"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Driving: tap 7 days, This month or Last month to see each day and trip.",
+  "NEW: Driving, on Home. Get your trips from My Trips on owners.kia.com to see miles, efficiency, energy use and regeneration by week and month.",
   "Climate stuck on: a report more than 30 minutes old now reads May be off by now. If Stop isn't confirmed, the app asks the car and only says it's off when the car does.",
   "Battery use, under Charge, is now called Batteries and efficiency. Your history stays.",
   "Climate questions now say what will run. Start auto and presets list your defrost and seat settings. Start heat and Start cool send temperature only.",
@@ -23,6 +25,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Driving: tap Get trips, open My Trips, tap X, and compare the numbers with the website.",
   "Climate: after a drive, does it ever show May be off by now? Tap Stop and note what the app says.",
   "Charge, Batteries and efficiency: your earlier readings are still there.",
   "Start auto and each preset: the question lists the extras you have turned on.",
@@ -65,8 +68,11 @@ function useCar(n) {
   NOTE_ID = "niro-charge-done" + SX; KEY_NOTE = "niro_charge_note" + SX; KEY_DRIVES = "niro_drives" + SX; KEY_DONE = "niro_last_event" + SX;
   CAR_NAME = kcGet(KEY_NAME) || kcGet(KK.vname) || (carList()[n - 1] || {}).name || "My Niro";
   NAME = multiCars() ? CAR_NAME : "Niro";
+  TRIP_LOG = "niro_trips" + SX + ".json";
   sideCache = null;
 }
+// Trips imported from the My Trips page on owners.kia.com. Times and numbers only; that page lists no addresses.
+let TRIP_LOG = "niro_trips.json";
 // The car number for "2" or a car's name. No choice means car 1. 0 means there is no such car, so nothing may be done.
 function pickSlot(sel) {
   const t = String(sel || "").trim().toLowerCase();
@@ -1526,7 +1532,7 @@ async function kiaExtra() {
   return [
     ["Kia Connect", rows([["Ends", en.expirationDate], ["Started", en.registrationDate], ["Free period", en.freeServiceDate], ["Status codes", [en.provStatus, en.enrollmentStatus, en.enrollmentType].some((x) => x !== undefined) ? { provisioned: en.provStatus, enrolled: en.enrollmentStatus, type: en.enrollmentType } : ""], ["Ends at mileage", en.expirationMileage]])],
     ["Charge times", rows([["Each charger type", times.join(", ")]])],
-    ["Windows and warnings", rows([["Windows (1 may mean open)", V.windowStatus], ["Washer fluid low", V.washerFluidStatus], ["Brake fluid low", V.brakeOilStatus], ["Key fob battery low", V.smartKeyBatteryWarning]])],
+    ["Windows and warnings", rows([["Windows (1 may mean open)", V.windowOpen || V.windowStatus || g(V, "evStatus.windowStatus")], ["Washer fluid low", V.washerFluidStatus], ["Brake fluid low", V.breakOilStatus !== undefined ? V.breakOilStatus : V.brakeOilStatus], ["Key fob battery low", V.smartKeyBatteryWarning]])],
     ["Climate extras", rows([["Defrost", g(V, "climate.defrost")], ["Heated wheel and mirrors", g(V, "climate.heatingAccessory")], ["Seats", g(V, "climate.heatVentSeat")], ["Battery warming", g(V, "evStatus.batteryPrecondition")]])],
     ["Service", rows([["Schedule (miles)", Array.isArray(sched) ? sched.map(flat).join(", ") : sched]])]
   ];
@@ -2040,7 +2046,7 @@ async function tableApp() {
     let saved = carList();
     const ids = list.map(carId), gone = saved.some((c) => ids.indexOf(c.id) < 0);
     if (gone) {
-      if (!(await confirm("Start the car list over?", "A car saved here is no longer on your Kia account. This clears the saved data, names and charging history for every car on this iPhone. Your login stays.", "Start over", true))) return;
+      if (!(await confirm("Start the car list over?", "A car saved here is no longer on your Kia account. This clears the saved data, names, charging history and imported trips for every car on this iPhone. Your login stays.", "Start over", true))) return;
       if (!(await idle())) return;
       wipeCarData(); saved = [];
       kset(KEY_OWNER, String(kget(KK.user)).toLowerCase());
@@ -2218,7 +2224,92 @@ async function tableApp() {
     if (svText) kv("Next service", svText, late);
     if (eff()) kv("Recent efficiency", "About " + eff().eff.toFixed(1) + " mi/kWh", eff().eff > LEAF_EFF ? col(P.green) : null);
     if (endFold()) line();
+    drivingRows();
     btn("More", "Settings, calendars, Kia account", null, () => { tab = "more"; build(); });
+  };
+  // Kia's own website in a window. The person signs in there; the page is read only after Done, only on kia.com, and only for trips.
+  const getTrips = async () => {
+    const which = multiCars() ? " On the site, pick this car first." : "";
+    if (!(await confirm("Get trips?", "Kia's website opens. Sign in if it asks, open My Trips and choose your dates. Scroll to the last trip, then tap X at the top left." + which, "Open Kia", false))) return;
+    const car = SLOT;
+    working++;
+    try {
+      const w = new WebView();
+      try { await w.loadURL("https://owners.kia.com/us/en/locations.html?page=my-trips"); } catch (e) { console.log(String(e)); }
+      await w.present(true);
+      setStatus("Reading your trips…");
+      const text = await w.evaluateJavaScript("/(^|\\.)kia\\.com$/.test(location.hostname) ? document.body.innerText : ''");
+      const msg = car !== SLOT ? "The car changed. Nothing was imported." : isTripText(String(text)) ? importTrips(String(text)) : "No trips on the page. Open My Trips and wait for them to show before tapping X.";
+      setStatus("");
+      await note(msg.charAt(0) === "✓" ? "Trips imported" : "No trips imported", msg);
+    } catch (e) { setStatus("✕ Kia's page could not be read. " + String(e && e.message || e)); } finally { working--; }
+  };
+  let tripRange = null; // the period whose trips are being looked at
+  const tripDetail = (x) => {
+    const t = new Date(x.a), kwh = (v) => (v / 1000).toFixed(2) + " kWh";
+    note((t.getMonth() + 1) + "/" + t.getDate() + " · " + clock(t) + " to " + clock(new Date(x.b)), [
+      x.mi + " mi in " + x.mins + " min, " + x.mph + " mph average", x.wh ? (x.mi / (x.wh / 1000)).toFixed(1) + " mi/kWh" : "",
+      "", "Electricity used: " + kwh(x.wh), "Driving: " + kwh(x.drive), "Climate: " + kwh(x.climate), "Accessories: " + kwh(x.acc), x.care ? "Battery care: " + kwh(x.care) : "",
+      x.regen !== null ? "Won back braking: " + kwh(x.regen) : ""].filter((v, i) => v || i === 2).join("\n"));
+  };
+  const tripsTab = () => {
+    homeBtn();
+    const list = readTrips().filter((x) => tripRange && x.a >= tripRange.from && x.a < tripRange.to).reverse();
+    const t = tripTotals(list, 0, 8.64e15), kwh = (v) => (v / 1000).toFixed(1) + " kWh", mi = (v) => (v < 100 ? Math.round(v * 10) / 10 : Math.round(v)) + " mi";
+    section(tripRange ? tripRange.label : "Trips", t.n + (t.n === 1 ? " trip" : " trips") + ". Tap one for its energy.");
+    if (!t.n) return;
+    const mins = list.reduce((a, x) => a + x.mins, 0);
+    kv("Distance", mi(t.mi));
+    kv("Time driving", hm(mins));
+    kv("Average trip", mi(t.mi / t.n) + " · " + Math.round(mins / t.n) + " min");
+    if (t.wh) {
+      const part = (v) => kwh(v) + " · " + Math.round(v / t.wh * 100) + "%";
+      kv("Efficiency", (t.mi / (t.wh / 1000)).toFixed(1) + " mi/kWh");
+      kv("Electricity used", kwh(t.wh));
+      kv("Driving", part(t.drive));
+      kv("Climate", part(t.climate));
+      kv("Accessories", part(t.acc));
+      if (t.care) kv("Battery care", part(t.care));
+      if (t.regen) kv("Won back braking", kwh(t.regen), col(P.green));
+      const price = getSet().price;
+      if (price && t.mi) kv("Cost at home", "$" + (price * CHARGE_LOSS * t.wh / 1000).toFixed(2) + " · " + (price * CHARGE_LOSS * t.wh / 1000 / t.mi * 100).toFixed(1) + "¢ a mile");
+    }
+    const key = (x) => new Date(x.a).toDateString();
+    let day = "";
+    list.forEach((x) => {
+      if (key(x) !== day) { day = key(x); const d0 = tripTotals(list.filter((y) => key(y) === day), 0, 8.64e15); const dt = new Date(x.a); section(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dt.getDay()] + " " + (dt.getMonth() + 1) + "/" + dt.getDate(), tripShort(d0) + tripCount(d0)); }
+      kv(clock(new Date(x.a)) + " · " + x.mins + " min ›", mi(x.mi) + (x.wh ? " · " + (x.mi / (x.wh / 1000)).toFixed(1) + " mi/kWh" : ""), null, () => tripDetail(x));
+    });
+  };
+  const drivingRows = () => {
+    const list = readTrips(), now = new Date(), day = (y, m, dd) => new Date(y, m, dd).getTime(), far = 8.64e15;
+    const week = day(now.getFullYear(), now.getMonth(), now.getDate() - 6), month = day(now.getFullYear(), now.getMonth(), 1), last = day(now.getFullYear(), now.getMonth() - 1, 1);
+    const thisMonth = tripTotals(list, month, far);
+    foldSection("Driving", list.length ? "This month: " + tripLine(thisMonth) : "Import your trips from Kia's website");
+    if (list.length) {
+      [["7 days", week, far], ["This month", month, far], ["Last month", last, month]].forEach(([label, from, to]) => { const t = tripTotals(list, from, to); kv(label + tripCount(t) + (t.n ? " ›" : ""), tripShort(t), null, t.n ? () => { tripRange = { label: label, from: from, to: to }; tab = "trips"; build(); } : undefined); });
+      const e = tripTotals(list, month, far).n ? thisMonth : tripTotals(list, last, month);
+      if (e.wh) {
+        const pct = (v) => Math.round(v / e.wh * 100) + "%";
+        kv(thisMonth.n ? "Energy this month" : "Energy last month", (e.wh / 1000).toFixed(1) + " kWh");
+        kv("Driving · climate · other", pct(e.drive) + " · " + pct(e.climate) + " · " + pct(e.acc + e.care));
+        if (e.regen) kv("Regenerated", (e.regen / 1000).toFixed(1) + " kWh", col(P.green));
+      }
+      list.slice(-5).reverse().forEach((x) => { const t = new Date(x.a); kv((t.getMonth() + 1) + "/" + t.getDate() + " " + clock(t) + " · " + x.mins + " min", x.mi + " mi" + (x.wh ? " · " + (x.mi / (x.wh / 1000)).toFixed(1) + " mi/kWh" : "")); });
+    }
+    setting("Get trips", "Opens Kia's website; scroll to the last trip, then X", col(P.cyan), getTrips);
+    setting("Import trips", "Paste what you copied from My Trips", null, async () => {
+      if (!(await confirm("Import trips?", "Reads what you last copied. Use text from owners.kia.com, My Trips.", "Import", false))) return;
+      const msg = importTrips(Pasteboard.paste());
+      setStatus(msg.charAt(0) === "✓" ? msg : "✕ " + msg);
+    });
+    setting("How to get your trips", "From Kia's website; the app doesn't read or save that login", null, () => note("Import trips", "Get trips is the easy way: sign in on Kia's page, open My Trips, choose your dates, scroll to the last trip and tap X.\n\nOr by hand: in Safari, open My Trips on owners.kia.com, select the list, tap Copy, then tap Import trips here.\n\nSaved the page as a PDF instead? A shortcut with Get Text from Input, then Scriptable's Run Script (Niro Direct) with that text as the parameter, imports it.\n\nImporting a trip twice doesn't add it twice. Kia's distances look rounded to whole kilometres, so short trips are rough. Trips stay on this iPhone."));
+    if (list.length) setting("Clear trips", "Deletes the imported trips from this iPhone", col(P.red), async () => {
+      if (!(await confirm("Clear trips?", "This cannot be undone.", "Clear", true))) return;
+      try { const fm = FileManager.local(); fm.remove(tripLogPath(fm)); } catch (e) {}
+      setStatus("✓ Trips cleared");
+    });
+    if (endFold()) line();
   };
   const chargeTab = () => {
     homeBtn();
@@ -2337,6 +2428,18 @@ async function tableApp() {
     foldSection("Batteries and efficiency", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > LEAF_EFF ? col(P.green) : null);
     if (!folded) {
       const list = readBattery(), now = Date.now(), from = now - useDays * 86400000, u = battUse(list, pack, from, Infinity);
+      const t = tripTotals(readTrips(), from, 8.64e15);
+      if (t.wh) {
+        const kwh = (v) => (v / 1000).toFixed(1) + " kWh", part = (v) => kwh(v) + " · " + Math.round(v / t.wh * 100) + "%";
+        kv("Where it went · " + t.n + (t.n === 1 ? " trip" : " trips"), kwh(t.wh));
+        kv("Driving", part(t.drive));
+        kv("Climate", part(t.climate));
+        kv("Accessories", part(t.acc));
+        if (t.care) kv("Battery care", part(t.care));
+        if (t.regen) kv("Won back braking", kwh(t.regen), col(P.green));
+        const price = getSet().price;
+        if (price && t.mi) kv("Cost per mile at home", (price * CHARGE_LOSS * t.wh / 1000 / t.mi * 100).toFixed(1) + "¢");
+      }
       const chart = (title, k, value, color) => {
         const pts = list.filter((r) => r[0] >= from && r[k] !== null).map((r) => [r[0], r[k]]), lo = Math.min.apply(null, pts.map((q) => q[1]));
         kv(title, value !== null ? Math.round(value) + "% now" + (pts.length > 1 ? " · low " + Math.round(lo) + "%" : "") : "?");
@@ -2804,7 +2907,7 @@ async function tableApp() {
         await note("Connection check", L.join("\n"));
       });
       setting("Sign out of Kia", "Removes the saved email, password and tokens from this iPhone", col(P.red), async () => {
-        if (!(await confirm("Sign out?", "This deletes your Kia login and, for every car, the saved data, charging history and battery log from this iPhone.", "Sign out", true))) return;
+        if (!(await confirm("Sign out?", "This deletes your Kia login and, for every car, the saved data, charging history, battery log and imported trips from this iPhone.", "Sign out", true))) return;
         [KK.user, KK.pass, KK.rm, KK.sid, KK.vin, KK.vname, KK.dev, KK.cuuid].forEach(kdel);
         wipeCarData();
         await note("Signed out", "Open the app again to sign in.");
@@ -2917,7 +3020,7 @@ async function tableApp() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
     // A new screen starts with its sections closed. The calendar and color lists and the setup guide belong to More, so its open section stays open.
-    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew" || t === "extra";
+    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew" || t === "extra" || t === "trips";
     if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
     folded = false; lined = false;
@@ -2930,7 +3033,7 @@ async function tableApp() {
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
   }
   function buildRest() {
-    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
+    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "trips") tripsTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
     else if (tab === "whatsnew") whatsNewTab(); else { carRow(); moreTab(); }
     if (!d.empty && ["home", "charge", "pre", "lock", "sched"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
@@ -2964,6 +3067,84 @@ function rangeWarning(range, drive) {
   return r !== null && drive > 0 && r < need + 15 ? "Range may be short: " + Math.round(r) + " mi left, up to about " + need + " mi there and back." : "";
 }
 
+// ---------- Trips ----------
+const isTripText = (t) => /AVG\s+SPEED/i.test(t) && /Electricity\s+Used/i.test(t);
+// Reads text copied from the My Trips page, or taken from a PDF of it. The two put the lines in different orders, so each kind of
+// line is matched by its place among its own kind. If anything doesn't add up, nothing is taken: a wrong trip is worse than none.
+function parseTrips(text) {
+  const t = String(text || "").replace(/\s+/g, " "), n = (x) => Number(String(x).replace(/,/g, ""));
+  const all = (re) => { const out = []; let m; while ((m = re.exec(t))) out.push(m); return out; };
+  const stamp = (x) => {
+    const m = x.match(/(\d+)\/(\d+)\/(\d{4}) (\d+):(\d\d) ?([AP])M/i);
+    return new Date(Number(m[3]), m[1] - 1, Number(m[2]), (m[4] % 12) + (m[6].toUpperCase() === "P" ? 12 : 0), Number(m[5])).getTime();
+  };
+  const when = "(\\d{1,2}\\/\\d{1,2}\\/\\d{4} \\d{1,2}:\\d{2} ?[AP]M)";
+  // Each trip is "A start ... B end". On the site itself the letters run into the words around them ("TRIPA 12/24/... AMB 12/24/...").
+  const pairs = all(new RegExp(when + " ?B " + when, "g"));
+  let starts = pairs.map((m) => [m[0], m[1]]), ends = pairs.map((m) => [m[0], m[2]]);
+  if (!pairs.length) { starts = all(new RegExp("\\bA " + when, "g")); ends = all(new RegExp("\\bB " + when, "g")); }
+  const num1 = "([\\d,]+(?:\\.\\d+)?)", wh = num1 + " ?Wh ";
+  const stats = all(new RegExp(num1 + " ?MI DISTANCE (\\d+) ?h (\\d+) ?m DURATION " + num1 + " ?MPH AVG SPEED Electricity Used: " + wh + wh + "Drivetrain " + wh + "Climate " + wh + "Accessories " + wh + "Battery Care", "gi"));
+  const regen = all(/Energy Regenerated: ([\d,]+) ?Wh/gi);
+  if (!stats.length) return { trips: [], problem: "No trips found. Copy the whole My Trips list, with the numbers showing." };
+  const bad = (why) => ({ trips: [], problem: why + " Nothing was imported. Try copying a shorter date range." });
+  const site = pairs.length && pairs[0].index < stats[0].index; // the site's layout; a PDF lists all the times at the end
+  if (!site && (starts.length !== stats.length || ends.length !== stats.length)) return bad("The times and the trips don't match up.");
+  const own = stats.map((m, i) => {
+    if (!site) return [starts[i][1], ends[i][1]];
+    const above = pairs.filter((x) => x.index < m.index && x.index > (i ? stats[i - 1].index : -1)).pop();
+    return above ? [above[1], above[2]] : null;
+  });
+  // One regeneration line per trip lines up by place. With some missing, only the site's layout (line after its trip) says whose is whose.
+  const back = new Array(stats.length).fill(null);
+  if (regen.length === stats.length) regen.forEach((r, i) => { back[i] = n(r[1]); });
+  else if (pairs.length) regen.forEach((r) => { const i = stats.filter((m) => m.index < r.index).length - 1; if (i >= 0) back[i] = n(r[1]); });
+  const trips = [], skipped = [];
+  for (let i = 0; i < stats.length; i++) {
+    const m = stats[i];
+    if (!own[i]) { skipped.push("a trip with no times"); continue; }
+    const a = stamp(own[i][0]); let b = stamp(own[i][1]);
+    const mins = Number(m[2]) * 60 + Number(m[3]), used = n(m[5]), parts = [n(m[6]), n(m[7]), n(m[8]), n(m[9])];
+    // When clocks go back an hour repeats, so a trip through it can read an hour short.
+    const zone = (x) => new Date(x).getTimezoneOffset();
+    if (b < a && zone(b + 3600000) > zone(a - 3600000)) b += 3600000;
+    // A PDF's times are matched only by their order, so there the length has to agree too.
+    if (!(b >= a) || (!site && Math.abs((b - a) / 60000 - mins) > 2)) { skipped.push(own[i][0] + " (times don't match its length)"); continue; }
+    if (Math.abs(parts.reduce((x, y) => x + y, 0) - used) > Math.max(5, used * 0.05)) { skipped.push(own[i][0] + " (energy doesn't add up)"); continue; }
+    trips.push({ a: a, b: b, mi: n(m[1]), mins: mins, mph: n(m[4]), wh: used, drive: parts[0], climate: parts[1], acc: parts[2], care: parts[3], regen: back[i] });
+  }
+  if (!site && skipped.length) return bad("A trip doesn't add up: " + skipped[0] + ".");
+  return { trips: trips, problem: trips.length ? "" : "None of the trips could be read: " + skipped[0] + ". Nothing was imported.", skipped: skipped };
+}
+function tripLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), TRIP_LOG); }
+function readTrips() { try { const fm = FileManager.local(), o = JSON.parse(fm.readString(tripLogPath(fm))); return Array.isArray(o) ? o : []; } catch (e) { return []; } }
+// Adds trips not already saved (a trip is known by when it started). Returns a sentence saying what happened.
+function importTrips(text) {
+  const r = parseTrips(text);
+  return r.problem || saveTrips(r.trips, r.skipped);
+}
+function saveTrips(found, skipped) {
+  const key = (x) => [x.a, x.b, x.mi, x.wh].join(), list = readTrips(), have = new Map(list.map((x) => [key(x), x]));
+  let added = 0, filled = 0;
+  found.forEach((x) => {
+    const old = have.get(key(x));
+    if (!old) { have.set(key(x), x); list.push(x); added++; }
+    else if (old.regen === null && x.regen !== null) { old.regen = x.regen; filled++; }
+  });
+  const fm = FileManager.local();
+  fm.writeString(tripLogPath(fm), JSON.stringify(list.sort((x, y) => x.a - y.a).slice(-5000)));
+  const same = found.length - added;
+  return "✓ Imported " + added + (added === 1 ? " new trip" : " new trips") + (same ? ", " + same + " already saved" : "") + (filled ? " (regeneration added to " + filled + ")" : "") + "." + (skipped && skipped.length ? " Skipped " + skipped.length + ": " + skipped.slice(0, 3).join("; ") + "." : "");
+}
+function tripTotals(list, from, to) {
+  const t = { n: 0, mi: 0, wh: 0, drive: 0, climate: 0, acc: 0, care: 0, regen: 0 };
+  list.filter((x) => x.a >= from && x.a < to).forEach((x) => { t.n++; ["mi", "wh", "drive", "climate", "acc", "care", "regen"].forEach((k) => { t[k] += x[k] || 0; }); });
+  return t;
+}
+const tripShort = (t) => (t.n ? Math.round(t.mi) + " mi" + (t.wh ? " · " + (t.mi / (t.wh / 1000)).toFixed(1) + " mi/kWh" : "") : "None imported");
+const tripCount = (t) => (t.n ? " · " + t.n + (t.n === 1 ? " trip" : " trips") : "");
+const tripLine = (t) => (t.n ? Math.round(t.mi) + " mi · " + t.n + (t.n === 1 ? " trip" : " trips") + (t.wh ? " · " + (t.mi / (t.wh / 1000)).toFixed(1) + " mi/kWh" : "") : "No trips imported");
+
 // ---------- Charging history ----------
 // Estimated from the battery level each time the app or a widget reads Kia's data. Kept in a file on this iPhone, never sent anywhere.
 let CHARGE_LOG = "niro_charges.json";
@@ -2974,7 +3155,7 @@ function wipeCarData() {
   const n = Math.max(1, carList().length);
   for (let i = 1; i <= n; i++) {
     useCar(i);
-    try { const fm = FileManager.local(); [fm.joinPath(fm.documentsDirectory(), KIA_CACHE), chargeLogPath(fm), battLogPath(fm)].forEach((p) => { if (fm.fileExists(p)) fm.remove(p); }); } catch (e) {}
+    try { const fm = FileManager.local(); [fm.joinPath(fm.documentsDirectory(), KIA_CACHE), chargeLogPath(fm), battLogPath(fm), tripLogPath(fm)].forEach((p) => { if (fm.fileExists(p)) fm.remove(p); }); } catch (e) {}
     [KEY_NAME, KEY_DRIVES, KEY_DONE, KK.electric, KK.vname, KK.vin].forEach(kdel);
     if (i > 1) kdel(KEY_CARCOLOR);
     dropChargeNotice();
@@ -3370,6 +3551,11 @@ if (!slot) {
   const msg = "No car called \"" + String(wanted).trim() + "\". Nothing was sent.";
   if (config.runsInWidget) Script.setWidget(buildWidget({ empty: true, error: msg, auto: {} }, config.widgetFamily || "medium"));
   else { if (shortcutAct !== "nextaddress") Script.setShortcutOutput(msg); const n = new Notification(); n.title = "Niro Direct"; n.body = msg; await n.schedule(); }
+} else if (!config.runsInWidget && isTripText(String(shortcutInput))) {
+  // A shortcut passed the My Trips text in. Only the file is written; nothing is sent to Kia.
+  const msg = multiCars() ? "With more than one car, import in the app: pick the car, then Home, Driving, Import trips." : importTrips(String(shortcutInput));
+  Script.setShortcutOutput(msg);
+  const n = new Notification(); n.title = "Niro Direct"; n.body = msg; await n.schedule();
 } else if (config.runsInWidget) {
   const d = (kget(KK.user) && kget(KK.pass)) ? await loadDirect() : { empty: true, error: "Open the app to sign in" };
   // Calendar icon: yellow when Calendar climate is on, filled when it has an event to start climate for in the next 24 hours.

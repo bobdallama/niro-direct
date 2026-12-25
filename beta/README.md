@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 3.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 4.** It has everything in 1.6, the regular version, plus the changes below.
 
 ## Install
 **If your version has Beta updates under More:** turn it on there, then tap **Install**.
@@ -14,8 +14,9 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Testers: please check (1.8 beta 3)
+## Testers: please check (1.8 beta 4)
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
+- [ ] **Driving**, on Home: tap **Get trips**, open My Trips, scroll to the last trip, tap X, and compare the numbers with the website.
 - [ ] Climate: if it shows **May be off by now**, tap Stop and note what the app says.
 - [ ] **Batteries and efficiency**, under Charge: your earlier readings are still there.
 - [ ] Start auto and each preset: the question lists the extras you turned on.
@@ -33,6 +34,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.4**: **NEW: Driving**, on Home. Get your trips from My Trips on owners.kia.com to see miles, efficiency, energy use and regeneration by week and month. Batteries and efficiency shows what the energy went on. Tap a week or month to see each trip.
 - **1.8-beta.3**: When the car's report is more than 30 minutes old, climate reads May be off by now. A Stop that isn't confirmed asks the car and only reports it off when the car says so. Battery use is now called Batteries and efficiency.
 - **1.8-beta.2**: The battery percent turns teal while charging, in the app and the widgets, and the Home bar is teal again. The medium and large widget bars now match the percent too.
 - **1.8-beta.1**: Climate questions list what will run. The battery bar is green, amber or red like the percent, and the Start, Stop, Unlock and On links are set to teal. A low 12V battery gets its own warning on Home. You can look around with a made-up car before signing in.
