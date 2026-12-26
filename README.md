@@ -2,7 +2,7 @@
 
 # Niro Direct for Scriptable
 
-A native iPhone app and home-screen widgets for a Kia Niro EV (built around a 2022 Niro EV). It talks straight to Kia Connect US. No server and no extra accounts.
+An iPhone app and widgets that run in [Scriptable](https://apps.apple.com/us/app/scriptable/id1405459188), a free app from the App Store, for the Kia Niro EV (built around a 2022 Niro EV). It talks straight to Kia Connect US. No server and no extra accounts.
 
 **For the Niro EV only.** Please don't use this with the hybrid or plug-in hybrid. It hasn't been tested with them, and starting climate could run the gas engine, which is dangerous in a closed garage.
 
