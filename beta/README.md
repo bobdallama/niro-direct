@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 6.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 7.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -16,8 +16,12 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Testers: please check (1.8 beta 6)
+## Testers: please check (1.8 beta 7)
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
+- [ ] Extra data, under More, Update car data: check the model, year and trim at the top match your car.
+- [ ] EV6, EV9 or EV3: check the battery size under More, Car and display, then battery, range, lock, doors and charging against the car.
+- [ ] EV6, EV9 or EV3, parked outdoors: try Start heat, then Start auto with a seat on, and check what the car did and how long it ran.
+- [ ] Niro: everything works as before.
 - [ ] Lock Screen: add circles with Parameter `lock icon` and `climate icon`. Check the symbols are easy to read and match the car.
 - [ ] Charge: before plugging into Level 1, note the app's estimate, then compare it with the car's own time.
 - [ ] Lock Screen: add widgets with Parameter `charge`, `climate`, `lock` and `calendar`. Check they read correctly, and that tapping each opens its screen.
@@ -39,6 +43,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.7**: **NEW, untested: Kia EV6, EV9 and EV3** (US). The app reads which one you have and uses its battery size. Each shows a white photo of the car. The app asks once which battery your car has.
 - **1.8-beta.6**: Simpler Lock Screen circles: set the Parameter to `lock icon` or `climate icon` for just a symbol.
 - **1.8-beta.5**: **NEW: Lock Screen looks.** Set a Lock Screen widget's Parameter to `charge`, `climate`, `lock` or `calendar` for one that shows just that and opens its screen. The Charge screen estimates the Level 1 charging time before you start.
 - **1.8-beta.4**: **NEW: Driving**, on Home. Get your trips from My Trips on owners.kia.com to see miles, efficiency, energy use and regeneration by week and month. Batteries and efficiency shows what the energy went on. Tap a week or month to see each trip.

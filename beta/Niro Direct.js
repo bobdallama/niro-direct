@@ -6,9 +6,11 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.6"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.7"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "EV3, EV6 and EV9: the app asks once which battery your car has.",
+  "NEW, untested: Kia EV6, EV9 and EV3 (US). The app reads which one you have and uses its battery size. Each shows a white photo of the car. Please check everything against the car before relying on it.",
   "Simpler Lock Screen circles: set Parameter to lock icon or climate icon for just a symbol.",
   "Charge screen: before charging starts, see about how long a Level 1 outlet would take to reach your home charger limit.",
   "NEW: Lock Screen looks. Edit a Lock Screen widget and set Parameter to charge, climate, lock or calendar. Tapping it opens that screen; nothing is sent from the widget.",
@@ -28,6 +30,10 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Extra data, under More, Update car data: check the model, year and trim at the top match your car.",
+  "EV6, EV9 or EV3: check the battery size under More, Car and display, then battery, range, lock, doors and charging against the car.",
+  "EV6, EV9 or EV3, parked outdoors: try Start heat, then Start auto with a seat on, and check what the car did and how long it ran.",
+  "Niro: everything works as before.",
   "Lock Screen: add circles with Parameter lock icon and climate icon. Check the symbols are easy to read and match the car.",
   "Charge: before plugging into Level 1, note the app's estimate, then compare it with the car's own time.",
   "Lock Screen: add widgets with Parameter charge, climate, lock and calendar. Check they read correctly, and that tapping each opens its screen.",
@@ -50,7 +56,6 @@ const TEST_LIST = [
 // ---------- Settings you may edit ----------
 const V12_RED = 50;     // 12V battery below this reads red
 const V12_AMBER = 65;   // below this it reads amber
-const LEAF_EFF = 3.8;   // miles per kWh above which Home shows a leaf
 const QUIET = 0.14;     // how strongly the pills on Home show when they have nothing to report (0 = hidden, 1 = full)
 const REFRESH_MIN = 15; // how often iOS is asked to refresh the widget
 // -------------------------------------------
@@ -73,10 +78,58 @@ function useCar(n) {
   KIA_CACHE = "kia-direct-cache" + SX + ".json"; CHARGE_LOG = "niro_charges" + SX + ".json"; BATT_LOG = "niro_battery" + SX + ".json";
   NOTE_ID = "niro-charge-done" + SX; KEY_NOTE = "niro_charge_note" + SX; KEY_DRIVES = "niro_drives" + SX; KEY_DONE = "niro_last_event" + SX;
   CAR_NAME = kcGet(KEY_NAME) || kcGet(KK.vname) || (carList()[n - 1] || {}).name || "My Niro";
-  NAME = multiCars() ? CAR_NAME : "Niro";
+  NAME = multiCars() ? CAR_NAME : "Niro"; // the model name for one car, set below
   TRIP_LOG = "niro_trips" + SX + ".json";
+  if (!multiCars()) NAME = carInfo().name;
   sideCache = null;
 }
+// ---------- Which Kia ----------
+// From Kia's vehicle list and status, per car. Anything not recognized is treated as a Niro, as before.
+// packs: kWh by trim, from Kia's US figures. ac is the fastest home charging, leaf the efficiency that earns a leaf.
+const MODELS = {
+  niro: { name: "Niro", ac: 7.2, leaf: 3.8, packs: [64] },
+  ev3: { name: "EV3", ac: 11, leaf: 3.8, packs: [81.4, 58.3] },
+  ev6: { name: "EV6", ac: 10.9, leaf: 3.4, packs: [84, 63, 77.4, 58] },
+  ev9: { name: "EV9", ac: 10.9, leaf: 2.7, packs: [99.8, 76.1] }
+};
+const modelId = (name) => { const m = String(name || "").toUpperCase().match(/\bEV[ -]?([369])(?!\d)/); return m ? "ev" + m[1] : "niro"; };
+const savedModel = () => { try { return JSON.parse(kcGet("niro_model" + SX) || "{}") || {}; } catch (e) { return {}; } };
+// What each battery size is called, so an owner who doesn't know the number can pick by trim.
+const PACK_LABELS = {
+  ev3: { "58.3": "Light", "81.4": "other trims" },
+  ev6: { "58": "2022 to 2024, Light", "63": "2025 on, Light", "77.4": "2022 to 2024, long range", "84": "2025 on, long range" },
+  ev9: { "76.1": "Light", "99.8": "long range trims" }
+};
+const carInfo = () => MODELS[savedModel().id] || MODELS.niro;
+const isNiro = () => carInfo() === MODELS.niro;
+function saveModel(v) {
+  if (!v || !v.modelName) return;
+  const old = savedModel(), id = modelId(v.modelName), same = old.id === id;
+  const year = Number(v.modelYear) || (same ? old.year : 0) || 0, trim = String(v.trimName || (same ? old.trim : "") || "");
+  const next = JSON.stringify({ id: id, year: year, trim: trim });
+  if (next !== kcGet("niro_model" + SX)) { kset("niro_model" + SX, next); sideCache = null; }
+  // A battery size picked for another model no longer applies.
+  if (old.id && !same) { const st = getSet(); if (st["pack" + SX] || st["packAsked" + SX]) { delete st["pack" + SX]; delete st["packAsked" + SX]; putSet(st); } }
+  if (!multiCars()) NAME = MODELS[id].name;
+}
+// The battery size the trim points to. An unknown trim counts as the big battery, which most cars have.
+function guessPack(m) {
+  const t = String(m.trim || ""), small = /\blight\b/i.test(t) && !/long range|\blr\b/i.test(t), older = m.year > 0 && m.year < 2025;
+  if (m.id === "ev3") return small ? 58.3 : 81.4;
+  if (m.id === "ev9") return small ? 76.1 : 99.8;
+  if (m.id === "ev6") return older ? (small ? 58 : 77.4) : small ? 63 : 84;
+  return 64;
+}
+// A size picked under More wins over the guess. A Niro keeps the setting it has always used.
+function packKwh() {
+  const s = getSet(), m = savedModel();
+  if (isNiro()) return s.packKwh;
+  return Number(s["pack" + SX]) || guessPack(m);
+}
+
+// The home charger setting is shared, so with several cars it can't exceed what the car in use takes.
+const homeKw = (s) => (multiCars() ? Math.min(s.chargerKw, carInfo().ac) : s.chargerKw);
+
 // Trips imported from the My Trips page on owners.kia.com. Times and numbers only; that page lists no addresses.
 let TRIP_LOG = "niro_trips.json";
 // The car number for "2" or a car's name. No choice means car 1. 0 means there is no such car, so nothing may be done.
@@ -181,7 +234,7 @@ function fastNow(d) {
   if (Number(d.cable) === 1) return true; // the rate drops near the end of a fast charge
   if (kw !== null) return kw > FAST_KW;
   if (Number(d.cable) > 0) return false;
-  return (m !== null && soc !== null && lim !== null && lim - soc >= 5 && (lim - soc) / 100 * getSet().packKwh / (m / 60) > FAST_KW);
+  return (m !== null && soc !== null && lim !== null && lim - soc >= 5 && (lim - soc) / 100 * packKwh() / (m / 60) > FAST_KW);
 }
 // The limit that applies now: the fast charger (DC) one on a fast charger, else the home (AC) one.
 // Minutes to reach the home charger limit on a Level 1 outlet (about 1.2 kW into the battery, as in the app's other estimates).
@@ -190,7 +243,7 @@ const L1_KW = 1.2;
 function level1Mins(d) {
   const soc = num(d.soc), lim = num(d.limit) !== null ? num(d.limit) : 100;
   if (d.charging === "on" || soc === null || soc >= lim) return null;
-  return Math.round((lim - soc) / 100 * getSet().packKwh / L1_KW * 60);
+  return Math.round((lim - soc) / 100 * packKwh() / L1_KW * 60);
 }
 function limitNow(d) { const dc = num(d.limitDc); return dc !== null && fastNow(d) ? dc : num(d.limit); }
 // Charging level: 3 is known from the cable. 1 and 2 are told apart by the average power needed to reach the limit in the car's
@@ -199,7 +252,7 @@ function chargeLevel(d) {
   if (d.charging !== "on") return 0;
   if (fastNow(d)) return 3;
   const m = carMins(d), soc = num(d.soc), lim = limitNow(d);
-  const kw = chargeKw(d) || (m !== null && soc !== null && lim !== null && lim - soc >= 5 ? (lim - soc) / 100 * getSet().packKwh / (m / 60) : null);
+  const kw = chargeKw(d) || (m !== null && soc !== null && lim !== null && lim - soc >= 5 ? (lim - soc) / 100 * packKwh() / (m / 60) : null);
   return kw === null ? 0 : kw > 2 ? 2 : 1;
 }
 const chargingText = (d) => "Charging" + (chargeLevel(d) ? " - Level " + chargeLevel(d) : "");
@@ -208,8 +261,8 @@ function calcMins(d) {
   const soc = num(d.soc), lim = limitNow(d);
   if (soc === null || lim === null || soc >= lim) return 0;
   if (carMins(d) !== null) { const t = Date.parse(d.updated); return Math.max(0, carMins(d) - (t ? Math.max(0, Math.floor((Date.now() - t) / 60000)) : 0)); }
-  const rate = chargeKw(d) || getSet().chargerKw;
-  return Math.max(5, Math.round(((lim - soc) / 100 * getSet().packKwh / rate * 60) / 5) * 5);
+  const rate = chargeKw(d) || homeKw(getSet());
+  return Math.max(5, Math.round(((lim - soc) / 100 * packKwh() / rate * 60) / 5) * 5);
 }
 // brief leaves out the level, for widgets.
 function chargeText(d, brief) {
@@ -817,7 +870,10 @@ let KEY_CARCOLOR = "niro_car_color";
 const CAR_COLORS = [["white", "Snow White Pearl", "#f1f2f7"], ["black", "Aurora Black Pearl", "#2a2d33"], ["graphite", "Graphite Gray", "#6a6f77"], ["steel", "Steel Gray", "#9aa1aa"], ["blue", "Gravity Blue", "#3f7ac4"], ["red", "Runway Red", "#d33a46"]];
 // The 2023 and later colors. The keys are the same where the paint is close, so a saved choice carries over.
 const CAR_COLORS_2023 = [["white", "Snow White Pearl", "#f1f2f7"], ["black", "Aurora Black Pearl", "#2a2d33"], ["graphite", "Interstellar Gray", "#6a6f77"], ["steel", "Steel Gray", "#9aa1aa"], ["blue", "Mineral Blue", "#3f7ac4"], ["red", "Runway Red", "#d33a46"], ["green", "Cityscape Green", "#6a7b6e"]];
-const carColors = (model) => (model === "2023" ? CAR_COLORS_2023 : CAR_COLORS);
+// EV3, EV6 and EV9 come in white only here.
+const carColors = (model) => (model === "2023" ? CAR_COLORS_2023 : model === "2019" ? CAR_COLORS : [["white", "White", "#f1f2f7"]]);
+// Pictures that are downloaded. A model without one gets the plain drawing.
+const DOWNLOADED = ["2023", "ev3", "ev6", "ev9"];
 // The saved color, or white if this model doesn't come in it. The saved choice itself stays, for switching back.
 function carColorId(model) {
   const v = kcGet(KEY_CARCOLOR);
@@ -826,23 +882,39 @@ function carColorId(model) {
 function carColorName() { const id = carColorId(); return carColors(carModelId()).find((c) => c[0] === id)[1]; }
 // The 2019 to 2022 pictures are in this script. The 2023 ones are downloaded once, when chosen, and kept in a file on this iPhone.
 const CAR_MODELS = [["2019", "2019 to 2022"], ["2023", "2023 and later"]];
-const carModelId = () => (getSet()["carModel" + SX] === "2023" ? "2023" : "2019");
-const carModelName = () => CAR_MODELS.find((m) => m[0] === carModelId())[1];
-function carFile(color) { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), "niro_car_2023_" + color + ".png"); }
-function savedCar(color) { try { const fm = FileManager.local(), f = carFile(color); return fm.fileExists(f) ? fm.readImage(f) : null; } catch (e) { return null; } }
-async function getCar(color) {
-  if (savedCar(color)) return;
-  const r = new Request(CAR_PICTURES + color + ".png"); r.timeoutInterval = 60;
+const carModelId = () => (!isNiro() ? savedModel().id : getSet()["carModel" + SX] === "2023" ? "2023" : "2019");
+const carModelName = () => (isNiro() ? CAR_MODELS.find((m) => m[0] === carModelId())[1] : carInfo().name);
+// A simple SUV seen from the side, facing right. Not any particular car.
+function plainCar(hex) {
+  const W = 760, H = 371, dc = new DrawContext();
+  dc.size = new Size(W, H);
+  dc.opaque = false;
+  dc.respectScreenScale = false;
+  const shape = (pts, color) => { const p = new Path(); p.move(new Point(pts[0][0], pts[0][1])); pts.slice(1).forEach((q) => p.addLine(new Point(q[0], q[1]))); p.addLine(new Point(pts[0][0], pts[0][1])); dc.addPath(p); dc.setFillColor(new Color(color)); dc.fillPath(); };
+  shape([[40, 285], [34, 215], [55, 160], [110, 92], [165, 74], [430, 70], [500, 92], [580, 165], [690, 188], [728, 215], [732, 285], [700, 300], [70, 300]], hex);
+  shape([[135, 162], [175, 100], [300, 96], [300, 162]], "#1d232c");
+  shape([[318, 162], [318, 96], [430, 96], [478, 112], [540, 165]], "#1d232c");
+  const wheel = (x) => [[78, "#14161a"], [46, "#9aa1aa"], [16, "#3a3f47"]].forEach(([r, c]) => { dc.setFillColor(new Color(c)); dc.fillEllipse(new Rect(x - r, 285 - r, 2 * r, 2 * r)); });
+  wheel(185);
+  wheel(590);
+  return dc.getImage();
+}
+function carFile(color, model) { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), "niro_car_" + (model || carModelId()) + "_" + color + ".png"); }
+function savedCar(color, model) { try { const fm = FileManager.local(), f = carFile(color, model); return fm.fileExists(f) ? fm.readImage(f) : null; } catch (e) { return null; } }
+async function getCar(color, model) {
+  const id = model || carModelId();
+  if (savedCar(color, id)) return;
+  const r = new Request(CAR_PICTURES + id + "/" + color + ".png"); r.timeoutInterval = 60;
   const data = await r.load(), img = r.response && r.response.statusCode === 200 ? Image.fromData(data) : null;
   if (!img || Math.abs(img.size.width / img.size.height - SIDE_ASPECT) > 0.05) throw new Error("The car picture could not be downloaded. Nothing was changed. Try again later.");
-  FileManager.local().write(carFile(color), data);
+  FileManager.local().write(carFile(color, id), data);
 }
 let sideCache = null, sideCacheId = "";
 // Widgets never download. If the 2023 picture is missing, the built-in one is shown.
 function sideImg() {
   const id = carModelId() + carColorId();
   if (!sideCache || sideCacheId !== id) {
-    try { sideCache = (carModelId() === "2023" && savedCar(carColorId())) || Image.fromData(Data.fromBase64String(CAR_B64S[carColorId("2019")])); sideCacheId = id; } catch (e) { sideCache = null; }
+    try { const m = carModelId(); sideCache = (DOWNLOADED.indexOf(m) !== -1 && savedCar(carColorId(), m)) || (m === "2019" || m === "2023" ? Image.fromData(Data.fromBase64String(CAR_B64S[carColorId("2019")])) : plainCar("#f1f2f7")); sideCacheId = id; } catch (e) { sideCache = null; }
   }
   return sideCache;
 }
@@ -973,20 +1045,28 @@ function stageImage(d, W, H, o) {
     const tr = d.tire || {}, tireBad = d.tires === "on";
     const P_ = (fx, fy) => [cx + cw * fx, cy + ch * fy];
     const c12 = v === null ? P.dim : v < V12_RED ? P.red : v < V12_AMBER ? P.amber : P.dim;
-    const m23 = carModelId() === "2023";
+    const m23 = carModelId() === "2023", other = !isNiro();
     const tp = tr.fl ? (m23 ? [0.42, 0.79] : [0.45, 0.765]) : tr.fr ? [0.90, 0.88] : tr.rr ? [0.30, 0.90] : [tireBad ? 0.10 : 0.45, tireBad ? (m23 ? 0.67 : 0.77) : 0.765];
     const dn = doors[0] || "", dp = doors.length && !/left/i.test(dn) ? [0.52, 0.20] : [0.21, 0.47];
     const hb = op.indexOf("Hood") !== -1, trb = op.indexOf("Trunk") !== -1;
+    // Where the lines point for the other models: on their photos. "Left" is the far side.
+    const far = /left/i.test(dn) && doors.length, id = carModelId();
+    const spots = {
+      ev3: { hood: [0.80, 0.37], v12: [0.73, 0.35], trunk: [0.09, 0.27], lock: [0.24, 0.40], door: far ? [0.73, 0.22] : [0.30, 0.45], tire: tr.fr ? [0.45, 0.75] : tr.rr ? [0.11, 0.58] : tr.fl ? [0.80, 0.83] : [0.45, 0.75], plug: [0.40, 0.45] },
+      ev9: { hood: [0.79, 0.34], v12: [0.71, 0.32], trunk: [0.09, 0.30], lock: [0.24, 0.42], door: far ? [0.76, 0.22] : [0.30, 0.47], tire: tr.fr ? [0.43, 0.78] : tr.rr ? [0.09, 0.66] : tr.fl ? [0.83, 0.83] : [0.43, 0.78], plug: [0.07, 0.48] },
+      ev6: { hood: [0.79, 0.46], v12: [0.72, 0.45], trunk: [0.10, 0.31], lock: [0.26, 0.38], door: far ? [0.73, 0.28] : [0.32, 0.45], tire: tr.fr ? [0.47, 0.80] : tr.rr ? [0.09, 0.62] : tr.fl ? [0.86, 0.76] : [0.47, 0.80], plug: [0.08, 0.40] }
+    };
+    const at = other && spots[id];
     // One left-aligned column under the battery %. Each dashed line runs straight out of its pill, then turns 45 degrees to its target.
     // The order was chosen so that no two lines cross.
     const col_ = [
-      { t: hb ? "Hood open" : "Hood closed", c: hb ? P.red : P.dim, bad: hb, f: [0.72, 0.26] },
-      { t: t12, c: c12, bad: c12 !== P.dim, f: [0.62, 0.30] },
-      { t: trb ? "Trunk open" : "Trunk closed", c: trb ? P.red : P.dim, bad: trb, f: [0.03, 0.30] },
-      { t: doors.length ? (doors.length === 1 ? "Door open" : doors.length + " doors open") : "Doors closed", c: doors.length ? P.red : P.dim, bad: doors.length > 0, f: dp },
-      { t: lt, c: lockC, bad: true, f: [0.30, 0.40] },
-      { t: tireBad ? "Low tire" : "Tires OK", c: tireBad ? P.red : P.dim, bad: tireBad, f: tp },
-      { t: st, c: plug ? P.cyan : P.dim, bad: plug, f: m23 ? [0.81, 0.51] : [0.92, 0.51] }
+      { t: hb ? "Hood open" : "Hood closed", c: hb ? P.red : P.dim, bad: hb, f: other ? at.hood : [0.72, 0.26] },
+      { t: t12, c: c12, bad: c12 !== P.dim, f: other ? at.v12 : [0.62, 0.30] },
+      { t: trb ? "Trunk open" : "Trunk closed", c: trb ? P.red : P.dim, bad: trb, f: other ? at.trunk : [0.03, 0.30] },
+      { t: doors.length ? (doors.length === 1 ? "Door open" : doors.length + " doors open") : "Doors closed", c: doors.length ? P.red : P.dim, bad: doors.length > 0, f: other ? at.door : dp },
+      { t: lt, c: lockC, bad: true, f: other ? at.lock : [0.30, 0.40] },
+      { t: tireBad ? "Low tire" : "Tires OK", c: tireBad ? P.red : P.dim, bad: tireBad, f: other ? at.tire : tp },
+      { t: st, c: plug ? P.cyan : P.dim, bad: plug, f: other ? at.plug : m23 ? [0.81, 0.51] : [0.92, 0.51] }
     ];
     if (chg && timeLeft(d)) col_.push({ t: timeLeft(d) + " left", c: P.cyan, bad: true, f: null }); // on its own line, to stay clear of the car
     if (swap && o.pills) col_.forEach((it, i) => {
@@ -1570,9 +1650,16 @@ async function kiaVehicle() {
   } else v = list.find((x) => Number(x.fuelType) === 4) || list[0];
   kset(KK.vin, v.vehicleKey); kset(KK.vname, v.nickName || v.modelName || "");
   kset(KK.electric, kiaElectric(v) ? "yes" : "no");
+  saveModel(v);
 }
-// Kia lists fully electric cars as fuel type 4. If it gives no fuel type, the model name has to say EV.
-const kiaElectric = (v) => (v.fuelType === undefined || v.fuelType === null || v.fuelType === "" ? /\b(EV|electric)\b/i.test(v.modelName || "") : Number(v.fuelType) === 4);
+// Kia lists fully electric cars as fuel type 4. If it gives no fuel type, the model name has to say EV, EV3, EV6 or EV9.
+// A name that says hybrid is never treated as electric.
+function kiaElectric(v) {
+  const name = String(v.modelName || "");
+  if (/hybrid|phev/i.test(name)) return false;
+  if (v.fuelType === undefined || v.fuelType === null || v.fuelType === "") return /\b(EV[369]?|electric)\b/i.test(name);
+  return Number(v.fuelType) === 4;
+}
 // Starting climate on a hybrid could run the gas engine, so it is refused unless Kia lists the car as electric. A "no" is looked up again each time.
 async function kiaNeedElectric() {
   if (kget(KK.electric) === "yes") return;
@@ -1652,7 +1739,17 @@ async function kiaExtra() {
   const raw = g(V, "evStatus.remainChargeTime");
   const times = [].concat(raw || []).filter(Boolean).map((t) => "type " + t.remainChargeType + ": " + (g(t, "timeInterval.value") === undefined ? "?" : g(t, "timeInterval.value")) + " min");
   const sched = g(info, "vehicleConfig.maintenance.maintenanceSchedule");
+  // Which car Kia says this is: from the status, and from the account's car list. Only model, year and trim are read.
+  const t = g(info, "vehicleConfig.vehicleDetail.vehicle.trim");
+  const kind = t && typeof t === "object" ? t : { trimName: t };
+  let listed = "";
+  try {
+    const l = await kiaCall("ownr/gvl", "GET");
+    const c = ((l.json.payload || {}).vehicleSummary || []).find((x) => x.vehicleKey === kget(KK.vin));
+    if (c) listed = [c.modelName, c.modelYear, c.trimName].filter(Boolean).join(" ");
+  } catch (e) { console.log(String(e)); }
   return [
+    ["Your car, as Kia sends it", rows([["Model", kind.modelName], ["Year", kind.modelYear], ["Trim", kind.trimName], ["In your car list", listed]]).concat([["The app treats it as", carInfo().name + ", " + packKwh() + " kWh"]])],
     ["Kia Connect", rows([["Ends", en.expirationDate], ["Started", en.registrationDate], ["Free period", en.freeServiceDate], ["Status codes", [en.provStatus, en.enrollmentStatus, en.enrollmentType].some((x) => x !== undefined) ? { provisioned: en.provStatus, enrolled: en.enrollmentStatus, type: en.enrollmentType } : ""], ["Ends at mileage", en.expirationMileage]])],
     ["Charge times", rows([["Each charger type", times.join(", ")]])],
     ["Windows and warnings", rows([["Windows (1 may mean open)", V.windowOpen || V.windowStatus || g(V, "evStatus.windowStatus")], ["Washer fluid low", V.washerFluidStatus], ["Brake fluid low", V.breakOilStatus !== undefined ? V.breakOilStatus : V.brakeOilStatus], ["Key fob battery low", V.smartKeyBatteryWarning]])],
@@ -1674,7 +1771,7 @@ function kiaParse(j, targets) {
   const tl = Array.isArray(ev.targetSOC) ? ev.targetSOC : (targets || []);
   const tgt = (pt) => { const x = tl.filter((t) => Number(t.plugType) === pt && Number(t.targetSOClevel) > 0).pop(); return x ? x.targetSOClevel : "unknown"; };
   let ct = g(V, "climate.airTemp.value");
-  ct = ct === "LOW" ? 62 : ct === "HIGH" ? 82 : num(ct);
+  ct = ct === "LOW" || ct === "LO" ? 62 : ct === "HIGH" || ct === "HI" ? 82 : num(ct);
   const air = V.climate && (V.climate.airCtrl === true || V.climate.airCtrl === 1 || V.climate.airCtrl === "1");
   const data = {
     soc: nz(ev.batteryStatus, "unknown"),
@@ -1686,7 +1783,7 @@ function kiaParse(j, targets) {
     mins: nz(g(ev, "remainChargeTime.0.timeInterval.value"), "unknown"),
     limit: tgt(1),
     limitDc: tgt(0),
-    v12: nz(g(V, "batteryStatus.stateOfCharge"), "unknown"),
+    v12: Number(g(V, "batteryStatus.stateOfCharge")) > 100 ? "unknown" : nz(g(V, "batteryStatus.stateOfCharge"), "unknown"), // 255 means not measured
     lock: V.doorLock === true || V.doorLock === 1 ? "locked" : "unlocked",
     climate: air ? "heat_cool" : "off",
     climateSaid: !!(V.climate && V.climate.airCtrl !== undefined), // false when the report says nothing about climate
@@ -1718,6 +1815,8 @@ async function kiaStatus() {
   let r = await ask();
   // An empty answer usually means an old vehicle key: get a new one and ask once more.
   if (!g(r.json, "payload.vehicleInfoList.0")) { await kiaVehicle(); r = await ask(); }
+  // Year and trim, which decide the battery size, may only be here.
+  saveModel(g(r.json, "payload.vehicleInfoList.0.vehicleConfig.vehicleDetail.vehicle.trim"));
   let targets = null;
   const probe = g(r.json, "payload.vehicleInfoList.0.lastVehicleInfo.vehicleStatusRpt.vehicleStatus.evStatus.targetSOC");
   if (!Array.isArray(probe)) {
@@ -1851,7 +1950,16 @@ function climateBodyFor(mode, s) {
   }
   const seat = (on, type) => ({ heatVentType: on ? type : 0, heatVentLevel: on ? 4 : 1, heatVentStep: 1 });
   const dOn = heat ? s.hDrv : s.cDrv, pOn = heat ? s.hPas : s.cPas;
-  if (dOn || pOn) rc.heatVentSeat = { driverSeat: seat(dOn, heat ? 1 : 2), passengerSeat: seat(pOn, heat ? 1 : 2) };
+  if (dOn || pOn) {
+    rc.heatVentSeat = { driverSeat: seat(dOn, heat ? 1 : 2), passengerSeat: seat(pOn, heat ? 1 : 2) };
+    if (!isNiro()) {
+      const off = () => ({ heatVentType: 0, heatVentLevel: 1, heatVentStep: 0 });
+      if (!dOn) rc.heatVentSeat.driverSeat = off();
+      if (!pOn) rc.heatVentSeat.passengerSeat = off();
+      rc.heatVentSeat.rearLeftSeat = off();
+      rc.heatVentSeat.rearRightSeat = off();
+    }
+  }
   return { body: body, temp: temp };
 }
 // What a climate preset keeps, besides its name and mode.
@@ -2143,7 +2251,7 @@ async function tableApp() {
     if (!(await idle())) return;
     const names = carList().map((c, i) => kcGet("niro_car_name" + (i ? "_" + (i + 1) : "")) || c.name);
     const i = await choose("Which car?", "", names);
-    if (i >= 0 && i + 1 !== SLOT && (await idle())) await showCar(i + 1);
+    if (i >= 0 && i + 1 !== SLOT && (await idle())) { await showCar(i + 1); await askPack(); }
   };
   const MULTI_HELP = "Switch cars at the top of Home. Commands, charging history and notifications are per car. Climate settings, schedules and prices are shared.\n\nWidgets: touch and hold, Edit Widget, and set Parameter to @2 (or classic @2) for car 2.\n\nShortcuts, links and walk-away lock act on car 1 unless you add @2, as in: lock @2";
   // The account's cars, needing only the sign-in, so it still works when a saved car has left the account.
@@ -2204,7 +2312,7 @@ async function tableApp() {
   let effKey = "", effVal = null;
   const eff = () => {
     const k = String(d.updated) + d.fetchedAt;
-    if (k !== effKey) { effKey = k; effVal = battEff(readBattery(), getSet().packKwh, Date.now()); }
+    if (k !== effKey) { effKey = k; effVal = battEff(readBattery(), packKwh(), Date.now()); }
     return effVal;
   };
   const heroRows = () => {
@@ -2234,7 +2342,7 @@ async function tableApp() {
     d.eta = hm(calcMins(d)) || "";
     const hr = new UITableRow(); hr.height = 180;
     const subT = (d.where === "home" ? "At home" : d.where === "not_home" ? "Away" : "Kia") + " · updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "");
-    const ic = hr.addImage(stageImage(d, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: inImg ? CAR_NAME : "", subtitle: subT, pills: isHome, leaf: isHome && eff() && eff().eff > LEAF_EFF ? eff().eff.toFixed(1) + " mi/kWh" : "" }));
+    const ic = hr.addImage(stageImage(d, 360, 176, { fs: 8, ph: 11, rs: 13, soc: 54, v12: true, title: inImg ? CAR_NAME : "", subtitle: subT, pills: isHome, leaf: isHome && eff() && eff().eff > carInfo().leaf ? eff().eff.toFixed(1) + " mi/kWh" : "" }));
     ic.centerAligned();
     add(hr);
     const b = solidBar(d, 340, undefined, inImg ? "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : "") : "");
@@ -2345,7 +2453,7 @@ async function tableApp() {
     foldSection("Mileage and service", odo + (svText ? " · service " + svText.charAt(0).toLowerCase() + svText.slice(1) : ""), late);
     kv("Odometer", odo);
     if (svText) kv("Next service", svText, late);
-    if (eff()) kv("Recent efficiency", "About " + eff().eff.toFixed(1) + " mi/kWh", eff().eff > LEAF_EFF ? col(P.green) : null);
+    if (eff()) kv("Recent efficiency", "About " + eff().eff.toFixed(1) + " mi/kWh", eff().eff > carInfo().leaf ? col(P.green) : null);
     if (endFold()) line();
     drivingRows();
     btn("More", "Settings, calendars, Kia account", null, () => { tab = "more"; build(); });
@@ -2500,7 +2608,7 @@ async function tableApp() {
       priceRow("lowPrice", "Low-rate price", "Include fuel and other charges per kWh if your bill lists them");
       const soc = num(d.soc), lim = num(d.limit);
       if (soc !== null && lim !== null && soc < lim) {
-        const mins = (lim - soc) / 100 * s.packKwh / s.chargerKw * 60, fits = mins <= lowMinutes(s);
+        const mins = (lim - soc) / 100 * packKwh() / homeKw(s) * 60, fits = mins <= lowMinutes(s);
         kv("Charge to " + lim + "%", "About " + (mins < 60 ? Math.ceil(mins / 5) * 5 + " min" : Math.round(mins / 30) / 2 + " hours") + (fits ? ", fits" : ", too long"), fits ? null : col(P.amber));
       }
       setting("Make the car wait", "How to charge only in these hours", null, () => note("Make the car wait", "This app cannot hold off charging by itself. Set the same hours in the car, so it waits after you plug in.\n\nOn the car's screen, open EV, then the scheduled charging settings. Set the off-peak hours to " + hrs + ". Menu names vary by model year.\n\nChoosing off-peak only keeps charging inside these hours, but the car may not reach its limit. Prioritizing off-peak can also charge outside them."));
@@ -2549,8 +2657,8 @@ async function tableApp() {
   const centsText = (n) => String(Math.round(n * 10000) / 100) + "¢";
   let useDays = 7;
   const batteryUse = () => {
-    const e = eff(), pack = getSet().packKwh;
-    foldSection("Batteries and efficiency", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > LEAF_EFF ? col(P.green) : null);
+    const e = eff(), pack = packKwh();
+    foldSection("Batteries and efficiency", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > carInfo().leaf ? col(P.green) : null);
     if (!folded) {
       const list = readBattery(), now = Date.now(), from = now - useDays * 86400000, u = battUse(list, pack, from, Infinity);
       const t = tripTotals(readTrips(), from, 8.64e15);
@@ -2581,7 +2689,7 @@ async function tableApp() {
         try { const r = await DocumentPicker.exportString(batteryText(list, pack, new Date()), "Niro battery log.txt"); setStatus(r && r.length ? "✓ Battery log saved" : ""); }
         catch (err) { setStatus("The battery log was not saved."); }
       });
-      setting("How this works", "What the numbers mean", null, () => note("Batteries and efficiency", "Each time the app or a widget gets a new reading from Kia, it notes both battery levels, the odometer and the range. Readings only come when the car reports to Kia, so there can be gaps.\n\nEfficiency is miles driven divided by battery used, over about the last 100 miles. It assumes a " + pack + " kWh battery and includes climate and energy lost while parked, so it can be lower than the car's own number. Stretches where the car may have charged are left out.\n\nHome shows a leaf above " + LEAF_EFF + " mi/kWh. The 12V number is a charge level, not volts. Nothing leaves this iPhone unless you save the file."));
+      setting("How this works", "What the numbers mean", null, () => note("Batteries and efficiency", "Each time the app or a widget gets a new reading from Kia, it notes both battery levels, the odometer and the range. Readings only come when the car reports to Kia, so there can be gaps.\n\nEfficiency is miles driven divided by battery used, over about the last 100 miles. It assumes a " + pack + " kWh battery and includes climate and energy lost while parked, so it can be lower than the car's own number. Stretches where the car may have charged are left out.\n\nHome shows a leaf above " + carInfo().leaf + " mi/kWh. The 12V number is a charge level, not volts. Nothing leaves this iPhone unless you save the file."));
       if (list.length) setting("Clear battery log", "Deletes these readings from this iPhone", col(P.red), async () => {
         if (!(await confirm("Clear the battery log?", "This cannot be undone.", "Clear", true))) return;
         writeBattery([]); effKey = ""; setStatus("✓ Battery log cleared");
@@ -2864,7 +2972,7 @@ async function tableApp() {
   // The picture can be missing on a new iPhone, because settings move over but files may not. Fetched in the background, so nothing waits for it.
   let carMissing = false;
   const fetchCar = async () => {
-    if (carModelId() !== "2023" || savedCar(carColorId())) return;
+    if (DOWNLOADED.indexOf(carModelId()) === -1 || savedCar(carColorId())) return;
     try { await getCar(carColorId()); sideCache = null; carMissing = false; } catch (e) { carMissing = true; }
     build();
   };
@@ -2872,7 +2980,7 @@ async function tableApp() {
   const pickCarRun = async (model, picked, done) => {
     try {
       const color = picked || carColorId(model);
-      if (model === "2023" && !savedCar(color)) { setStatus("Getting the car picture…"); await getCar(color); }
+      if (model === "2023" && !savedCar(color, model)) { setStatus("Getting the car picture…"); await getCar(color, model); }
       const s = getSet(); s["carModel" + SX] = model; putSet(s);
       if (picked) Keychain.set(KEY_CARCOLOR, picked);
       sideCache = null; carMissing = false; setStatus(done);
@@ -2880,8 +2988,27 @@ async function tableApp() {
   };
   const pickCar = guard(pickCarRun);
   const pickModel = async () => {
+    if (!isNiro()) return pickPack();
     const i = await choose("Car model", "This only changes the picture. The 2023 one is downloaded from this app's GitHub page once, then kept on this iPhone.", CAR_MODELS.map((m) => m[1]));
     if (i >= 0) await pickCar(CAR_MODELS[i][0], null, "✓ Car model: " + CAR_MODELS[i][1]);
+  };
+  // Kia's data doesn't name the battery, so the guess from the trim can be changed.
+  const pickPack = async () => {
+    const id = savedModel().id, guess = guessPack(savedModel()), sizes = carInfo().packs.slice().sort((a, b) => a - b);
+    const i = await choose((multiCars() ? CAR_NAME + ": " : "") + carInfo().name + " battery size", "Used for charging time, energy and efficiency. Check the window sticker if unsure. You can change this later under More, Car and display.",
+      sizes.map((k) => k + " kWh (" + PACK_LABELS[id][k] + ")" + (k === guess ? " - app's guess" : "")));
+    if (i < 0) return;
+    const s = getSet(); s["pack" + SX] = sizes[i]; putSet(s);
+    setStatus("✓ Battery: " + sizes[i] + " kWh");
+  };
+  // Asked once for each EV3, EV6 or EV9, at first setup or the first time the app reads which car it is.
+  const askPack = async () => {
+    if (d.empty || isNiro()) return;
+    const s = getSet(), id = savedModel().id;
+    if (s["pack" + SX] || s["packAsked" + SX] === id) return;
+    s["packAsked" + SX] = id; putSet(s);
+    await pickPack();
+    build();
   };
   const swatch = (hex) => {
     const dc = new DrawContext(); dc.size = new Size(240, 117); dc.opaque = false; dc.respectScreenScale = false;
@@ -2938,8 +3065,8 @@ async function tableApp() {
     const goMore = (sec) => { openSecs[sec] = true; tab = "more"; build(); };
     carsRow();
     if (multiCars()) setting("How multiple cars work", "Widgets and Shortcuts", null, () => note("Multiple cars", MULTI_HELP));
-    setting("Pick your car model", "Now: " + carModelName(), null, pickModel);
-    setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
+    setting(isNiro() ? "Pick your car model" : "Check your battery size", isNiro() ? "Now: " + carModelName() : carInfo().name + ", " + packKwh() + " kWh", null, pickModel);
+    if (isNiro()) setting("Pick your car color", "Now: " + carColorName(), null, () => { tab = "carcolor"; build(); });
     setting("Add a widget", "Battery, range and lock on your Home Screen or Lock Screen", null, () => note("Add a widget", "Home Screen:\n1. Touch and hold an empty spot, then tap Edit and Add Widget.\n2. Find Scriptable, pick a size and add it.\n3. Touch and hold the new widget and tap Edit Widget. For Script, choose " + TAB_APP + ".\n\nLock Screen:\n1. Touch and hold the Lock Screen, tap Customize, then Lock Screen.\n2. Tap the widget area and add Scriptable.\n3. Tap the new widget and choose " + TAB_APP + ".\n\nIf a Lock Screen widget still looks old after an update, remove it and add it again.\n\nLock Screen looks: with the widget still being edited, set Parameter to charge, climate, lock or calendar for one that shows just that and opens its screen. For just a symbol in the circle, type lock icon or climate icon. Leave it empty for the battery."));
     setting("Warm or cool the car before events", "Calendar climate is " + (getSet().calOn ? "on" : "off") + ". It needs two shortcuts.", null, () => goMore("Calendar climate"));
     setting("Lock when you walk away", "Uses a Shortcuts automation", null, () => goMore("Walk-away lock"));
@@ -3024,7 +3151,7 @@ async function tableApp() {
           await fail(e); return;
         }
         if (old[0] && old[0].toLowerCase() !== kget(KK.user).toLowerCase()) { d = { empty: true, auto: localAuto() }; events = null; pendLim = null; } // drop the other car from the screen
-        try { await kiaVehicle(); CAR_NAME = kcGet(KEY_NAME) || kget(KK.vname) || "My Niro"; await refresh(); } catch (e) { await fail(e); }
+        try { await kiaVehicle(); CAR_NAME = kcGet(KEY_NAME) || kget(KK.vname) || "My Niro"; await refresh(); await askPack(); } catch (e) { await fail(e); }
       });
       setting("Check connection", "Shows what is saved, never the password", null, async () => {
         const L = ["Email: " + (kget(KK.user) ? "saved" : "none"), "Password: " + (kget(KK.pass) ? "saved" : "none"), "Session: " + (kget(KK.sid) ? "yes" : "no"), "Refresh token: " + (kget(KK.rm) ? "yes" : "no"), "Vehicle: " + (kget(KK.vname) || "not found")];
@@ -3045,8 +3172,8 @@ async function tableApp() {
       const r = await askText("Car name", "What should the app call your car?", [{ ph: "Name", val: CAR_NAME }]);
       if (r && r[0]) { kset(KEY_NAME, r[0]); CAR_NAME = r[0]; if (multiCars()) NAME = r[0]; build(); }
     });
-    setting("Car model: " + carModelName(), carMissing ? "The 2023 picture could not be downloaded, so the built-in car is shown. The app tries again when you open it." : "Changes the car picture in this app and the widgets", carMissing ? col(P.amber) : null, pickModel);
-    setting("Car color: " + carColorName(), "Used in this app and the widgets", null, () => { tab = "carcolor"; build(); });
+    setting(isNiro() ? "Car model: " + carModelName() : "Battery: " + packKwh() + " kWh", !isNiro() ? carInfo().name + ", as Kia lists it. Tap to change the battery size." : carMissing ? "The 2023 picture could not be downloaded, so the built-in car is shown. The app tries again when you open it." : "Changes the car picture in this app and the widgets", carMissing ? col(P.amber) : null, pickModel);
+    if (isNiro()) setting("Car color: " + carColorName(), "Used in this app and the widgets", null, () => { tab = "carcolor"; build(); });
     setting("Widget theme: " + themePref(), "This screen follows your iPhone. Widgets use this setting.", null, async () => {
       const i = await choose("Theme", "", ["Auto", "Light", "Dark"]);
       if (i >= 0) { Keychain.set(KEY_THEME, ["auto", "light", "dark"][i]); setStatus("Widget theme saved. Widgets update the next time iOS redraws them."); }
@@ -3059,9 +3186,9 @@ async function tableApp() {
       const i = await choose("Maps app", "Pick one that is installed on this iPhone.", MAP_APPS.map((m) => m[1]));
       if (i >= 0) { const s = getSet(); s.maps = MAP_APPS[i][0]; putSet(s); setStatus("✓ Maps app: " + mapApp()[1]); }
     });
-    setting("Picture credits", "The 2023 car picture", null, async () => {
+    setting("Picture credits", "Who took the car photos", null, async () => {
       const a = new Alert(); a.title = "Picture credits";
-      a.message = "The 2023 and later car is based on a photo by Harvey Bold, from Wikimedia Commons, used under the CC BY 4.0 license.\n\nIt was cut out, flipped, recolored and made smaller, its license plates were removed and its windows darkened.";
+      a.message = "The 2023 and later car is based on a photo by Harvey Bold, from Wikimedia Commons, used under the CC BY 4.0 license.\n\nIt was cut out, flipped, recolored and made smaller, its license plates were removed and its windows darkened.\n\nThe EV3 and EV6 are based on photos by Alexander Migl and the EV9 on one by Kevauto, all from Wikimedia Commons under the CC BY-SA 4.0 license. They were cut out, repainted or brightened, and made smaller, with plates removed and windows darkened; the changed pictures are under the same license.";
       a.addAction("See the photo"); a.addAction("See the license"); a.addCancelAction("Close");
       const i = await a.presentAlert();
       if (i === 0) Safari.open("https://commons.wikimedia.org/wiki/File:2023_KIA_Niro_3_EV_-_68kWh_(201PS)_Electric_-_Infra_Red_-_04-2024,_Front.jpg"); else if (i === 1) Safari.open("https://creativecommons.org/licenses/by/4.0/");
@@ -3096,10 +3223,10 @@ async function tableApp() {
       setStatus("✓ Charging notification: " + NOTES[i][1] + (at ? ". Next at " + clock(new Date(at)) : ""));
     });
     setting("Home charger: " + (getSet().chargerKw >= 5 ? "Level 2" : "Level 1") + " (" + getSet().chargerKw + " kW)", "Used for the 'time to charge' estimate when the car reports no power", null, async () => {
-      const i = await choose("Home charger", "Pick what you charge with at home.", ["Level 1 (about 1.2 kW)", "Level 2 (about 7.2 kW)", "Type my own kW"]);
+      const i = await choose("Home charger", "Pick what you charge with at home.", ["Level 1 (about 1.2 kW)", "Level 2 (about " + carInfo().ac + " kW)", "Type my own kW"]);
       if (i < 0) return;
       const s = getSet();
-      if (i === 0) s.chargerKw = 1.2; else if (i === 1) s.chargerKw = 7.2;
+      if (i === 0) s.chargerKw = 1.2; else if (i === 1) s.chargerKw = carInfo().ac;
       else { const r = await askText("Charger power", "kW into the battery. A Level 1 outlet is about 1.0 to 1.4.", [{ ph: "kW", val: s.chargerKw }]); const n = r ? parseFloat(r[0]) : NaN; if (!(n > 0.3 && n < 20)) return; s.chargerKw = n; }
       putSet(s); build();
     });
@@ -3173,6 +3300,7 @@ async function tableApp() {
       if (n > 1 && (await confirm("Use more than one car?", "Your Kia account has " + n + " cars. The app uses one unless you turn on multiple cars. You can change this later under More.", "Set up multiple cars", false))) await setupCars();
     } catch (e) { console.log(String(e)); }
   }
+  await askPack();
   quietCheck();
   fetchCar();
   await table.present(false);
@@ -3281,11 +3409,11 @@ function wipeCarData() {
   for (let i = 1; i <= n; i++) {
     useCar(i);
     try { const fm = FileManager.local(); [fm.joinPath(fm.documentsDirectory(), KIA_CACHE), chargeLogPath(fm), battLogPath(fm), tripLogPath(fm)].forEach((p) => { if (fm.fileExists(p)) fm.remove(p); }); } catch (e) {}
-    [KEY_NAME, KEY_DRIVES, KEY_DONE, KK.electric, KK.vname, KK.vin].forEach(kdel);
+    [KEY_NAME, KEY_DRIVES, KEY_DONE, KK.electric, KK.vname, KK.vin, "niro_model" + SX].forEach(kdel);
     if (i > 1) kdel(KEY_CARCOLOR);
     dropChargeNotice();
   }
-  const s = getSet(); s.skipped = ""; s.multiCar = false; Object.keys(s).filter((k) => /^carModel_/.test(k)).forEach((k) => delete s[k]); putSet(s);
+  const s = getSet(); s.skipped = ""; s.multiCar = false; Object.keys(s).filter((k) => /^(carModel_|pack)/.test(k) && k !== "packKwh").forEach((k) => delete s[k]); putSet(s);
   [KEY_CARS, KEY_OWNER].forEach(kdel);
   useCar(1);
   CAR_NAME = "My Niro";
@@ -3309,7 +3437,7 @@ function addReading(log, d, s) {
   const gain = soc - last.soc;
   // Driving downhill can add a percent or two, so a small rise counts only if the cable was in.
   if (gain <= 0 || !(on || last.on || gain >= 3)) return true;
-  const kwh = gain / 100 * s.packKwh, hours = (t - last.t) / 3600000, low = kwh * lowShare(last.t, t, kwh, s);
+  const kwh = gain / 100 * packKwh(), hours = (t - last.t) / 3600000, low = kwh * lowShare(last.t, t, kwh, s);
   const fast = fastNow(d) || kwh / hours > FAST_KW;
   const c = log.list[log.list.length - 1];
   if (c && odo !== null && c.odo === odo && last.odo === odo) { c.t1 = t; c.to = soc; c.kwh += kwh; c.low = (c.low || 0) + low; c.fast = c.fast || fast; }
@@ -3491,7 +3619,7 @@ const SHORTCUT_TIMER = "https://www.icloud.com/shortcuts/6666ff5a41b94062a133c28
 
 // ---------- App updates ----------
 // Runs when the app opens and when tapped, never from widgets or Shortcuts. Reads this app's public GitHub page and sends nothing about you or the car.
-const CAR_PICTURES = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/car-pictures/2023/";
+const CAR_PICTURES = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/car-pictures/";
 const DONATE_URL = "https://ko-fi.com/bobdallama";
 const UPDATE_URL = "https://raw.githubusercontent.com/bobdallama/niro-direct/main/";
 // Regular versions are in the main folder and betas in the beta folder. Each has a README with a Versions list.
@@ -3671,6 +3799,7 @@ const [shortcutAct, actCar] = splitCar(rawAct);
 const calendarWith = shortcutAct.match(/^calendar\s+(.+)$/); // "calendar 25 min"
 const wanted = config.runsInWidget ? PARAM_CAR : actCar !== undefined ? actCar : args.queryParameters && args.queryParameters.car;
 const slot = pickSlot(wanted);
+if (!multiCars()) NAME = carInfo().name;
 if (slot && (slot > 1 || multiCars())) useCar(slot);
 if (!slot) {
   const msg = "No car called \"" + String(wanted).trim() + "\". Nothing was sent.";
