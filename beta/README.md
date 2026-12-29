@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 12.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 13.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -15,6 +15,10 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 3. Rename the new one to exactly "Niro Direct", because widgets and Shortcuts find it by name.
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
+
+## Get trips window fix (1.8 beta 13)
+
+Under **Home → Driving → Get trips → Open Kia**, the browser now opens before waiting for Kia's website to finish loading. A slow initial page no longer keeps the window hidden. The loading screen includes a retry link, and opening or reading errors show instructions for copying My Trips from Safari and using **Import trips**. Repeated taps do not open overlapping windows. Existing trips stay.
 
 ## Home charger GPS (1.8 beta 12)
 
@@ -44,7 +48,8 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 
 **Find a charger** opens Google Maps or PlugShare. Choose the car's last reported location, your phone's location, or open the service without supplying coordinates. Phone location needs Scriptable's location permission. The chosen coordinates are shared with the service when opening the link. Check compatible connectors, access, price and availability there. No API key or billing setup is needed for these links.
 
-## Testers: please check (1.8 beta 12)
+## Testers: please check (1.8 beta 13)
+- [ ] Driving → Get trips → Open Kia shows its window promptly, including on a slow connection. Cancel and retry, then import My Trips and compare with Kia's list.
 - [ ] Save Home from the car and phone while parked at the charger. Check the new AC session defaults to Home.
 - [ ] Try an away session, stale GPS, fast charging near home and a manually changed brand. They should not be auto-labeled Home.
 - [ ] Change the radius, disable matching and remove the point. Confirm historical labels remain.
@@ -55,7 +60,7 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
 - [ ] More: the Niro Direct logo appears at the top.
 - [ ] Extra data: Equipment Kia lists still shows the heated wheel, ventilated seats and other remote features.
-- [ ] Earlier betas: Check for updates offers beta 12, with login, settings and history retained.
+- [ ] Earlier betas: Check for updates offers beta 13, with login, settings and history retained.
 - [ ] Start a fast charge, refresh Charge and enter the station's price. After another Kia reading, compare the estimate with the charger. Record differences in energy and cost.
 - [ ] Try per-kWh, per-minute, zero/free and a one-time session fee. Cancel an edit and check the old price stays.
 - [ ] Open an older session and enter its receipt total. Check the monthly total changes. Clear the receipt and check the estimate returns.
@@ -88,6 +93,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.13**: Get trips presents its browser before waiting on Kia's initial page load. Includes a loading/retry page, visible Safari import fallback errors and a repeated-tap guard. Trip parsing and saved history remain compatible. iPhone verification is still requested.
 - **1.8-beta.12**: Saved Home charger GPS location, adjustable radius and automatic Home defaults for unlabeled AC charging sessions when Kia reports a recent matching car location. Manual brands stay. Missing/stale GPS and fast charging do not trigger Home labels. Setup and location stay on this iPhone.
 - **1.8-beta.11**: Add or edit charging rates after a session, including home and commercial AC. Enter optional billed kWh/minutes from the receipt. The final total minus the charging subtotal appears as Taxes and other fees, or a discount/adjustment if lower. Label chargers as Home, ten common networks listed on PlugShare, or Other; sort and filter history by brand. Battery graphs use saved readings, and new sessions record reported power where available.
 - **1.8-beta.10**: Combines the uploaded beta 8 with the charging additions. Restores the Niro Direct logo on More and the equipment Kia lists under Extra data. Includes fast-charger prices, receipt totals, session details and Google Maps/PlugShare links. Beta 8 and beta 9 users can update normally.
@@ -118,5 +124,3 @@ In More, tap **Beta updates** to turn it off. The app then offers to put the reg
 - **1.4-beta.3**: Adds the calendar climate shortcut and its 15-minute timer from inside the app (More, Calendar climate), so you no longer build them by hand. The timer's times arrive switched off: turn on the ones around when you leave. Sections close again when you go to another screen. What's new, under More, shows the changes in the version you have.
 - **1.4-beta.2**: Looks for a new version each time you open the app, and shows it on Home and under More. Only a major version, such as 2.0, also pops up, once. Nothing installs until you tap it. Widgets and Shortcuts never check.
 - **1.4-beta.1**: Sections on Home, Climate and Schedules open and close when you tap their title. Closed titles show the main details, and Car status opens by itself when something is wrong. Schedules shows Calendar climate once. Adds Beta updates under More.
-
-
