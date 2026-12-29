@@ -2,6 +2,10 @@
 
 Experimental prototype, December 29, 2026. Separate from the released Niro Direct 1.8-beta.12. No release version bump or changes to Kia controls/history.
 
+## If iPhone download/import does not work
+
+Create a new script with **+** in Scriptable, name it **ChargePoint Test**, and paste the contents of [`ChargePoint Test Launcher.js`](../testers/ChargePoint%20Test%20Launcher.js). Run it with the play button. This launcher downloads and runs the reviewed tester from a fixed commit on each launch; it does not write or rename any script files and does not modify Niro Direct. Internet access is required. ChargePoint credentials are entered only in the tester on the phone. The launcher is pinned to this prototype and does not automatically follow later branch changes.
+
 ## Run on iPhone
 
 1. Download `testers/ChargePoint Session Test.scriptable` from this branch, open/share it to Scriptable, and import it as a separate script. Alternatively paste the complete sibling `.js` file into a new Scriptable script. It does not rename or overwrite Niro Direct.
