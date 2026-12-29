@@ -63,3 +63,27 @@ Thank you,
 Niro Direct
 
 Contact route: [Interconnect inquiry / demo](https://info.chargepoint.com/connect-with-an-expert.html?product-interconnect=).
+
+## Open-source evidence and Kia Charge Pass follow-up
+
+This evidence changes the evaluation: official Interconnect is one route, while an unofficial ChargePoint account client is another concrete technical lead. This review inspected source and documentation, not a live user's account.
+
+- [mbillow/python-chargepoint](https://github.com/mbillow/python-chargepoint) is an MIT-licensed, unaffiliated account client. It implements active charging status and session retrieval; its session model includes delivered energy, reported power and receipt availability.
+- [mbillow/ha-chargepoint](https://github.com/mbillow/ha-chargepoint) is an MIT-licensed Home Assistant integration. Account-level sensors expose active-session state, power, energy and running cost for home/public charging.
+- [Hyundai-Kia-Connect/hyundai_kia_connect_api](https://github.com/Hyundai-Kia-Connect/hyundai_kia_connect_api) supports Kia vehicle status/charging controls. The inspected US implementation does not implement public-network Charge Pass receipts or sessions. No ChargePass search match was returned in the repository. This is scoped evidence, not proof that Kia has no such backend API.
+
+Unofficial clients are not an Interconnect authorization or a guarantee of stable network access. Authentication and endpoint changes can break them. No credentials were collected or used; no authentication protections were bypassed.
+
+### Kia distinction
+
+[Kia Charge Pass](https://owners.kia.com/us/en/kiaConnectStore/kiaChargePass.html) offers public charging/session management within Kia Access. [Kia's terms](https://owners.kia.com/us/en/terms-of-service.ht.html) explicitly describe ChargePoint sharing session information with Kia. This establishes that Kia receives some session data, but does not establish third-party API rights, a public API, or compatibility with the vehicle-status session used by Niro Direct.
+
+Automatic charging authorization is separate from data access. [EVgo Autocharge+](https://www.evgo.com/autocharge/) associates eligible vehicles and charging with the EVgo account; enrollment does not grant Niro Direct a session API. Kia's [Plug & Charge compatibility FAQ](https://owners.kia.com/us/en/kia-electrify.html) lists the 2025 EV6, 2026 EV9 and newer Kia EV models; it does not list the user's 2022 Niro. Kia Charge Pass enrollment/history and vehicle Plug & Charge support should not be conflated.
+
+### Revised evaluation order
+
+1. Review the ChargePoint account client's session/data behavior and authentication maintenance as the most concrete open-source lead.
+2. Investigate documented/authorized access to Kia Charge Pass history, since the existing Kia account already anchors Niro Direct. First verify whether the user actually has Charge Pass sessions visible; do not assume existing Kia status credentials reach that backend.
+3. Continue the official Interconnect inquiry if pricing, authorization, session coverage and account-linking make it worthwhile.
+
+Tests with a consenting user's account would be required before promising a connector or importing records. Do not infer from station discovery that sessions initiated in unrelated accounts will be available.
