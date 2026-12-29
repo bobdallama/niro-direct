@@ -6,12 +6,13 @@
 // First launch offers existing Kia sign-in or the UK/Europe Pleos read-only test.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "2.0-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "2.0-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Batteries and efficiency is now directly on the Charge screen, above Charging settings, while idle or charging. Tap it for the existing logs, graphs and export screen. Back returns to Charge.",
   "Initial setup now offers UK/Europe as a read-only test using a Pleos owner key. Existing sign-ins stay on their current connection. More, Kia account lets you switch connections without deleting either account's stored data.",
   "Charging graphs: larger filled dots and solid lines for Kia-reported readings; hollow dots and dotted lines for calculated energy. Graphs open on their own screen, with the legend in a How to read these graphs popup. Missing data stays unavailable.",
-  "Charge screen: the existing car artwork and charge-limit controls stay prominent while idle. While charging, a compact header puts cost and session details first. Home GPS, prices, low-rate hours and battery logs are nested under Charging settings.",
+  "Charge screen: the existing car artwork and charge-limit controls stay prominent while idle. While charging, a compact header puts cost and session details first. Home GPS, prices and low-rate hours are nested under Charging settings; Batteries and efficiency opens directly from Charge.",
   "GPS-matched Home AC sessions use your saved home electricity rates automatically. Running cost estimates now show for home charging too; an entered session rate or receipt total takes priority.",
   "Driving: Get trips now opens its window before waiting for Kia's website. A slow page no longer keeps the window hidden. Opening errors show instructions for importing from Safari.",
   "Home charger GPS: save your home charging location under Charge. Unlabeled AC sessions near it default to Home when Kia sends a recent car location. The radius is adjustable and manual brand choices stay.",
@@ -2643,7 +2644,8 @@ async function tableApp() {
     if (!recent.length) kv("History", "No completed sessions recorded");
     recent.forEach(chargeRecordRow);
     if (all.length) btn("View all sessions", all.length + " recorded. Sort or filter by charger brand.", null, () => openChargePage("charges"));
-    setting("Charging settings", "Home GPS · prices · low-rate hours · battery logs", null, () => openChargePage("chargesettings"));
+    setting("Batteries and efficiency", "Battery logs, graphs and estimates", null, () => openChargePage("batteryeff"));
+    setting("Charging settings", "Home GPS · prices · low-rate hours", null, () => openChargePage("chargesettings"));
   };
   // The original controls, fonts, colors, notched bars and save action are reused.
   const chargeLimitsRows = () => {
@@ -2690,7 +2692,6 @@ async function tableApp() {
     setting("Home charger location", h ? (h.enabled === false ? "Off" : "On") + " · " + (h.radius || 100) + " m radius · home rates for matching AC sessions" : "Save a location to label and price Home AC sessions", null, homeChargerSettings);
     setting("Electricity plan & prices", s.plan ? s.plan.n : s.price > 0 ? centsText(s.price) + " per kWh at home" : "Set your home electricity rate", null, () => openChargePage("chargeprices"));
     setting("Low-rate hours", s.lowOn ? minClock(s.lowFrom) + " to " + minClock(s.lowTo) : "Off", null, () => openChargePage("chargelow"));
-    setting("Batteries and efficiency", "Battery logs, graphs and estimates", null, () => openChargePage("batteryeff"));
   };
   const chargingPricesTab = () => {
     const s = getSet();
@@ -3692,8 +3693,8 @@ const tripLine = (t) => (t.n ? Math.round(t.mi) + " mi · " + t.n + (t.n === 1 ?
 function chargeBackTab(tab, sessionFrom) {
   if (tab === "chargegraphs") return "session";
   if (tab === "session") return sessionFrom === "charges" ? "charges" : "charge";
-  if (["charges", "chargelimits", "chargesettings"].indexOf(tab) >= 0) return "charge";
-  if (["chargeprices", "chargelow", "batteryeff"].indexOf(tab) >= 0) return "chargesettings";
+  if (["charges", "chargelimits", "chargesettings", "batteryeff"].indexOf(tab) >= 0) return "charge";
+  if (["chargeprices", "chargelow"].indexOf(tab) >= 0) return "chargesettings";
   return null;
 }
 // Estimated from the battery level each time the app or a widget reads Kia's data. Kept in a file on this iPhone, never sent anywhere.

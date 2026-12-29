@@ -1,6 +1,6 @@
-# UK/Europe setup candidate — 2.0-beta.1
+# UK/Europe setup candidate — 2.0-beta.2
 
-This candidate incorporates the official Pleos read-only test into Niro Direct. It is the first beta of 2.0 and is not a full European dashboard. Existing car artwork, fonts, colors, charging controls and session history remain as in beta 14 for the existing connection.
+This candidate incorporates the official Pleos read-only test into Niro Direct. It runs on the 2.0 beta channel and is not a full European dashboard. Existing car artwork, fonts, colors, charging controls and session history remain as in beta 14 for the existing connection.
 
 ## Setup
 

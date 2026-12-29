@@ -6,9 +6,9 @@ An iPhone app and widgets that run in [Scriptable](https://apps.apple.com/us/app
 
 **For the Niro EV only.** Please don't use this with the hybrid or plug-in hybrid. It hasn't been tested with them, and starting climate could run the gas engine, which is dangerous in a closed garage.
 
-**Current stable release: 1.8**, promoted from 1.8 beta 14. **Current beta: 2.0 beta 1**, with the UK/Europe read-only setup test. Existing sign-ins, settings and charging history stay when updating.
+**Current stable release: 1.8.1**. **Current beta: 2.0 beta 2**, with the UK/Europe read-only setup test. Both move Batteries and efficiency directly onto the Charge screen. Existing sign-ins, settings and charging history stay when updating.
 
-**New here?** Read the [new user guide](GUIDE.md), with pictures. The guide covers stable 1.8; older preview images may show the previous menu arrangement.
+**New here?** Read the [new user guide](GUIDE.md), with pictures. The guide covers stable 1.8.1; older preview images may show the previous menu arrangement.
 
 ## Install
 You need an iPhone and a US Kia account with Kia Connect turned on. It takes about 5 minutes.
@@ -42,7 +42,7 @@ For version 1.2 and older, or if that fails, repeat steps 2 and 3 above. That re
 Your Kia login and settings are kept in the iPhone's Keychain, not in the script, so they stay.
 
 ## Beta versions
-New features are tried out in betas first. They get less testing, so something may not work. To get **2.0 beta 1**, open **More** and turn on **Beta updates**, then install the offered update. Turn it off there to go back to stable **1.8**. Version 1.3 and older do not have this setting, so install the current stable release first. Notes for each beta are in the [beta folder](beta).
+New features are tried out in betas first. They get less testing, so something may not work. To get **2.0 beta 2**, open **More** and turn on **Beta updates**, then install the offered update. Turn it off there to go back to stable **1.8.1**. Version 1.3 and older do not have this setting, so install the current stable release first. Notes for each beta are in the [beta folder](beta).
 
 The 2.0 beta adds the official Pleos UK/Europe read-only test to initial setup, using an eligible owner's Client ID and Client Secret. Working existing sign-ins skip the new picker. This test has manual status reads only; vehicle controls, live widgets, trip imports and charging-session imports are unavailable for that connection. See the [UK/Europe setup guide](docs/uk-eu-initial-setup.md).
 
@@ -52,6 +52,7 @@ The Android app is its own project: [niro-direct-android](https://github.com/bob
 ## Versions
 Your version is at the bottom of **More**. If no version shows there, you have 1.0 or older.
 
+- **1.8.1**: Move Batteries and efficiency out of Charging settings to the main Charge screen, directly above Charging settings, while idle or charging. Tapping opens the existing battery logs, graphs and export screen; Back returns to Charge. Existing artwork, controls and saved data stay.
 - **1.8**: Promotes 1.8 beta 14 to stable. Adds the compact idle/active Charge layout while preserving the car artwork and charge-limit controls; charging rates and receipt totals, taxes/fees, charger labels and sorting; GPS-matched Home rates; charging graphs with reported versus calculated markers, solid/dotted lines and a separate help popup; Google Maps/PlugShare charger links; and the Get trips window fix. Includes the earlier 1.8 beta improvements for imported trips, Lock Screen looks, charging notifications, car models and multiple-car settings. Existing login, settings and history stay. UK/Europe setup is in the separate 2.0 beta.
 - **1.6**: The charging time left now comes from the car, so it is right on a fast charger too, and fast charges are no longer counted as home charging. Shows the charging level, 1, 2 or 3. New Lock Screen circle: a thicker ring the size of Apple's battery circles, with the car from the logo and a bolt while charging. A setup guide under More, with the steps for widgets, calendar climate, walk-away lock and Face ID. On Home, pills with nothing to report fade into the background. If you import the script again, the new copy offers to replace the old one. If a Lock Screen widget still looks old after the update, remove it and add it again.
 - **1.5.2**: Fixes the Climate button on the classic and car widgets, which started climate as soon as you tapped it. Every widget button now opens its screen in the app, and nothing is sent until you choose it there. The Lock Screen circle shows the battery percent, and the rectangle shows problems on their own line. The small widget shows your range. The medium and large widgets show low tires, open doors and a low 12V battery in words, plus the charging time left. The classic and car widgets use the car color you chose.
@@ -80,7 +81,7 @@ All of this is under **Charge**, and it stays on your iPhone. It starts recordin
 - **Charging history** shows the two latest sessions and **View all sessions**, with monthly totals and charger-brand sorting/filtering. Tap a session to enter a per-kWh/per-minute rate or final receipt total, label the charger, and view graphs when readings exist. The receipt difference is shown as taxes/fees or a discount. Energy and running costs remain estimates.
 - **Charging settings → Home charger location** saves a GPS location for Home AC charging. Recent matching vehicle locations use saved home rates unless the session has an entered rate or receipt. **Electricity plan & prices** holds those rates.
 - **Charging settings → Low-rate hours** is for plans with cheaper times of day. Enter the hours and prices yourself, or use **Find my plan**, which has plans from more than 50 US power companies. Prices can be out of date, so compare them with your bill. The app warns you before charging at the regular rate, but it does not wait for the cheaper hours. To charge only then, set a schedule in the car.
-- **Charging settings → Batteries and efficiency** charts the main and 12V batteries and estimates your efficiency over about the last 100 miles. It can save the log as a text file. Home shows a leaf when efficiency is above 3.8 mi/kWh.
+- **Batteries and efficiency**, directly on the Charge screen, charts the main and 12V batteries and estimates your efficiency over about the last 100 miles. It can save the log as a text file. Home shows a leaf when efficiency is above 3.8 mi/kWh.
 - **Find a charger** opens Google Maps or PlugShare. These are links; no charger account or session data is imported.
 
 The plan list comes from the public OpenEI U.S. Utility Rate Database.

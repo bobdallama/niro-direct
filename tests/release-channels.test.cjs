@@ -6,11 +6,8 @@ function updater(source,current){
  vm.runInContext(source.slice(source.indexOf('function newerVersion('),source.indexOf('async function updateGet('))+
   source.slice(source.indexOf('async function listVersions('),source.indexOf('async function installUpdate(')),ctx);return ctx;
 }
-test('stable 1.8 is exactly published beta 14 with only the version changed',()=>{
- assert.match(stable,/^const APP_VERSION = "1\.8"/m);assert.match(beta,/^const APP_VERSION = "2\.0-beta\.1"/m);
- const original=Buffer.from(stable.replace('const APP_VERSION = "1.8"','const APP_VERSION = "1.8-beta.14"'));
- const hash=crypto.createHash('sha1').update(Buffer.from('blob '+original.length+'\0')).update(original).digest('hex');
- assert.equal(hash,'f5610ebb5d4a177fa0ae103001fce79eb0d1bac9');
+test('stable and beta versions stay separate, with regional setup only in beta',()=>{
+ assert.match(stable,/^const APP_VERSION = "1\.8\.1"/m);assert.match(beta,/^const APP_VERSION = "2\.0-beta\.2"/m);
  assert(!stable.includes('async function regionalSetupRoute('));assert(beta.includes('async function regionalSetupRoute('));
 });
 test('both import packages match their scripts and retain the canonical name and run settings',()=>{
@@ -20,17 +17,18 @@ test('both import packages match their scripts and retain the canonical name and
   new (Object.getPrototypeOf(async function(){}).constructor)(script);assert.match(script,/Script\.complete\(\);\s*$/);
  }
 });
-test('actual README version discovery offers stable 1.8 or beta 2.0-beta.1 for older installs',async()=>{
- for(const code of [stable,beta])for(const current of ['1.6','1.8-beta.14','1.8-beta.15']){
+test('actual README version discovery offers stable 1.8.1 or beta 2.0-beta.2 for older installs',async()=>{
+ for(const code of [stable,beta])for(const current of ['1.6','1.8-beta.14','1.8-beta.15','1.8']){
   const u=updater(code,current);
-  assert.equal((await u.findUpdates(false)).map(x=>x.v).join(','),'1.8');
-  assert.equal((await u.findUpdates(true)).map(x=>x.v).join(','),'2.0-beta.1,1.8');
+  assert.equal((await u.findUpdates(false))[0].v,'1.8.1');
+  assert.equal((await u.findUpdates(true))[0].v,'2.0-beta.2');
  }
- const u=updater(stable,'1.8');assert.equal((await u.findUpdates(false)).length,0);assert.equal((await u.findUpdates(true))[0].v,'2.0-beta.1');
- const b=updater(beta,'2.0-beta.1');assert.equal((await b.findUpdates(true)).length,0);assert.equal((await b.listVersions(''))[0].v,'1.8');
+ const u=updater(stable,'1.8.1');assert.equal((await u.findUpdates(false)).length,0);assert.equal((await u.findUpdates(true))[0].v,'2.0-beta.2');
+ const b=updater(beta,'2.0-beta.2');assert.equal((await b.findUpdates(true)).length,0);assert.equal((await b.listVersions(''))[0].v,'1.8.1');
+ assert.equal((await updater(beta,'2.0-beta.1').findUpdates(true))[0].v,'2.0-beta.2');
 });
 test('stable and beta installs use their correct files, including explicit rollback to stable',async()=>{
- for(const [code,dir,version]of [[stable,'beta/','2.0-beta.1'],[beta,'','1.8']]){
+ for(const [code,dir,version]of [[stable,'beta/','2.0-beta.2'],[beta,'','1.8.1']]){
   const pathname='/scripts/Niro Direct.js',files=new Map([[pathname,code]]),downloads=[];
   const fm={readString:p=>files.get(p),writeString:(p,s)=>files.set(p,s),isFileStoredIniCloud:()=>false};
   const ctx=vm.createContext({module:{filename:pathname},verText:v=>v.replace('-beta.',' beta '),FileManager:{local:()=>fm},updateGet:async file=>{downloads.push(file);return dir?beta:stable;}});

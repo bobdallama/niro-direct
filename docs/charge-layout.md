@@ -4,9 +4,9 @@ Implements the approved Option A format while retaining the existing car artwork
 
 ## Screens
 
-- **Idle Charge:** unchanged full car/battery header; original AC/DC steppers and notched bars, including pending edits and Save; start action when plugged in; Find a charger; two recent sessions; full-history link; Charging settings.
-- **Active Charge:** compact battery header using the existing drawing/font/color functions; cost estimate or receipt, estimated energy and only reported power; Stop charging; session details/rate; limits link; Find a charger; two other recent sessions; full history and settings.
-- **Charging settings:** Home charger location → existing setup sheet; Electricity plan & prices → plan/price page; Low-rate hours → existing controls; Batteries and efficiency → existing logs/graphs/export. Back returns to the containing settings page. Session details return to Charge or full history, depending on where opened.
+- **Idle Charge:** unchanged full car/battery header; original AC/DC steppers and notched bars, including pending edits and Save; start action when plugged in; Find a charger; two recent sessions; full-history link; Batteries and efficiency; Charging settings.
+- **Active Charge:** compact battery header using the existing drawing/font/color functions; cost estimate or receipt, estimated energy and only reported power; Stop charging; session details/rate; limits link; Find a charger; two other recent sessions; full history; Batteries and efficiency; Charging settings.
+- **Charging settings:** Home charger location → existing setup sheet; Electricity plan & prices → plan/price page; Low-rate hours → existing controls. Back returns to the containing settings page. **Batteries and efficiency** is a direct row above Charging settings on both idle and active Charge; it opens the existing logs/graphs/export screen and Back returns to Charge. Session details return to Charge or full history, depending on where opened.
 
 Full history retains monthly totals, brand filters, sorting, receipt/rate edits and clear-history confirmation. Original history and battery/trip files are reused, with no destructive migration. Fonts/colors, the embedded car assets and the idle hero/limit code are regression checked against beta 13. Compact active drawing skips the car only on that screen.
 

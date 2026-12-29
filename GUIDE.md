@@ -1,6 +1,6 @@
 # Niro Direct: new user guide
 
-For stable version 1.8, promoted from 1.8 beta 14. Screenshots are older previews with made-up data; the current charging layout and menu nesting can differ. The separate 2.0 beta adds a UK/Europe read-only setup test, described in its [setup guide](docs/uk-eu-initial-setup.md).
+For stable version 1.8.1, based on the 1.8 release. Screenshots are older previews with made-up data; the current charging layout and menu nesting can differ. The separate 2.0 beta adds a UK/Europe read-only setup test, described in its [setup guide](docs/uk-eu-initial-setup.md).
 
 ## What Niro Direct is
 
@@ -14,14 +14,14 @@ You need:
 
 ## Install and first sign-in
 
-This guide describes stable 1.8. Beta updates are optional.
+This guide describes stable 1.8.1. Beta updates are optional.
 
 1. Install Scriptable from the App Store.
 2. Open the [Niro Direct page on GitHub](https://github.com/bobdallama/niro-direct) and follow its install steps. Keep the script name exactly **Niro Direct**, because widgets and shortcuts find it by name.
 3. Open Niro Direct. **Sign in to Kia**.
 4. Enter the email and password you use for Kia’s app. Pick text or email for the one-time code, then enter it.
 5. Name your car. The **Setup guide** then opens; everything in it is optional.
-6. With no login saved, you can also look around using a made-up car; it sends nothing. For the UK/Europe read-only setup test, optionally turn on **More → Beta updates** and install **2.0 beta 1**. Close and reopen after installing. Existing users find the region choice under **More → Kia account → Account region / connection**.
+6. With no login saved, you can also look around using a made-up car; it sends nothing. For the UK/Europe read-only setup test, optionally turn on **More → Beta updates** and install **2.0 beta 2**. Close and reopen after installing. Existing users find the region choice under **More → Kia account → Account region / connection**.
 
 > ⚠️ The app has no Face ID or passcode of its own. Anyone holding your unlocked iPhone can unlock the car. On iOS 18 or later, touch and hold the Scriptable icon and choose **Require Face ID**. Check your widgets and automations afterward.
 
@@ -107,11 +107,11 @@ Tap the **Charge** row on Home.
 - **Level 1 estimate**: while the car is not charging, a line shows about how long a Level 1 outlet would take to reach your home charger limit. Treat it as rough.
 - **Charge limits**: set **Home charger (AC)** and **Fast charger (DC)** from 50% to 100%, then tap **Save limits**. Nothing is sent until you do.
 - **Charging level and time left**: shown when it can be worked out. The time is the car’s estimate, or the app’s own if the car sends none.
-- **Charging settings**: contains **Home charger location**, **Electricity plan & prices**, **Low-rate hours**, and **Batteries and efficiency**. A recent GPS match at Home defaults an AC session to Home and uses your saved home rates unless you entered a session rate or receipt.
+- **Charging settings**: contains **Home charger location**, **Electricity plan & prices**, and **Low-rate hours**. A recent GPS match at Home defaults an AC session to Home and uses your saved home rates unless you entered a session rate or receipt.
 - **Low-rate hours**, under Charging settings: turn it on and set the hours and price, or use **Find my plan**. You get a warning when you tap Start outside those hours. It does not delay charging; set that on the car’s screen.
 - **Charging history**: the main screen shows two recent sessions and **View all sessions**. Open a session to enter or change a rate and final total, choose a charger brand, or view available graphs. The difference between the estimated base price and receipt is shown as taxes/fees or a discount. Full history includes monthly totals and sorting/filtering by brand. Clear actions delete saved records.
 - **Session graphs**: large filled dots and solid lines show reported readings; hollow dots and dotted lines show calculated energy. Missing data stays unavailable. **How to read these graphs** opens the help popup on the separate graph screen.
-- **Batteries and efficiency**, under Charging settings: miles per kWh, main and 12V battery charts for 7 or 30 days, and where trip energy went. **Save as a text file** exports the battery log.
+- **Batteries and efficiency**, directly above Charging settings on the main Charge screen: miles per kWh, main and 12V battery charts for 7 or 30 days, and where trip energy went. **Save as a text file** exports the battery log. This row opens a separate screen; Back returns to Charge.
 - **Find a charger**: opens Google Maps or PlugShare near your phone or the car's last reported location. It does not import charger-account data.
 
 Under **More**, **Charging**:
