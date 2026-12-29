@@ -1,6 +1,6 @@
-# Charge layout and Home GPS pricing — beta 14 candidate
+# Charge layout and Home GPS pricing — beta 14
 
-Implements the approved Option A format while retaining the existing car artwork, palette, native typography and charge-limit controls. This is a test build based on published beta 13, not an automatic-update release yet.
+Implements the approved Option A format while retaining the existing car artwork, palette, native typography and charge-limit controls. Released as 1.8-beta.14, based on beta 13.
 
 ## Screens
 
@@ -9,6 +9,14 @@ Implements the approved Option A format while retaining the existing car artwork
 - **Charging settings:** Home charger location → existing setup sheet; Electricity plan & prices → plan/price page; Low-rate hours → existing controls; Batteries and efficiency → existing logs/graphs/export. Back returns to the containing settings page. Session details return to Charge or full history, depending on where opened.
 
 Full history retains monthly totals, brand filters, sorting, receipt/rate edits and clear-history confirmation. Original history and battery/trip files are reused, with no destructive migration. Fonts/colors, the embedded car assets and the idle hero/limit code are regression checked against beta 13. Compact active drawing skips the car only on that screen.
+
+## Charging graphs
+
+Session details now open a dedicated Charging graphs page. Reported battery/power samples use 18-pixel filled markers and solid connectors in the drawing canvas; calculated energy uses 16-pixel hollow markers and round dotted connectors. A single sample still draws a marker. The existing palette remains, and gaps over 20 minutes are not joined in either style.
+
+Calculated energy is derived only at retained battery reading times from the session's stored start percentage and stored battery size: max(0, reported SOC − start SOC) × saved pack / 100. It estimates net battery energy added, not billed charger energy. No current battery-size fallback is used for old records, no intermediate samples are inserted, and reported power is never inferred.
+
+The graph page contains only its plots/status rows and a single How to read these graphs row. Its native alert explains the dot/line styles, gaps and reporting limitations. Back returns to the session, preserving the original session's parent history screen.
 
 ## Home rates
 

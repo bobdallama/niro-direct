@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**This branch tests 1.8 beta 14.** The published beta remains 13 until this candidate is merged. It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 14.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -16,7 +16,7 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Charge screen layout (1.8 beta 14 candidate)
+## Charge screen layout (1.8 beta 14)
 
 While idle, the original car artwork, fonts, colors and AC/DC limit controls remain prominent. The limit bars, unsaved indication and explicit Save action are unchanged. While charging, a compact header puts the estimated cost, energy, reported power and Stop charging first. Session details contain the charger, rate, graphs and final receipt. Limits remain one tap away.
 
@@ -24,13 +24,19 @@ The main Charge screen shows two recent sessions and **View all sessions**. Full
 
 A fresh car-GPS match to the saved Home point labels an unlabeled AC session Home and uses the configured home electricity rate automatically. Home running costs are now visible on the main charging screen. Saved regular/low-rate prices and the existing 12% loss allowance apply; a manually entered session rate or receipt takes priority. No configured rate means **Set home electricity price**, not a guessed bill. Manual commercial labels, fast charging and stale/invalid GPS do not trigger a new automatic Home match.
 
+## Charging graph styles (1.8 beta 14)
+
+Open a session, then **Charging graphs**. Reported battery levels and charging power use larger filled dots connected by solid lines. Energy calculated from battery change uses hollow dots and dotted lines; it requires the battery size saved with the session. Only saved observation times are used. Gaps over 20 minutes stay blank, and missing power is never reconstructed. A single reported sample can still appear as a dot.
+
+**How to read these graphs** is a separate row opening a help popup. Reported means supplied by Kia, not independently checked against a charger. Connecting lines do not prove what happened between observations. Calculated energy is an estimate of net battery energy gained from the recorded start percentage, not billed charger energy.
+
 ## Get trips window fix (1.8 beta 13)
 
 Under **Home → Driving → Get trips → Open Kia**, the browser now opens before waiting for Kia's website to finish loading. A slow initial page no longer keeps the window hidden. The loading screen includes a retry link, and opening or reading errors show instructions for copying My Trips from Safari and using **Import trips**. Repeated taps do not open overlapping windows. Existing trips stay.
 
 ## Home charger GPS (1.8 beta 12)
 
-Under **Charge**, tap **Set home charger location** while parked at your home charger. Save the car's location (reported less than 10 minutes ago), or your phone's current location (GPS accuracy within 50 metres). The default matching radius is 100 metres; change it to 50, 150 or 250 metres if needed. The point is shared by your cars and stays in settings on this iPhone.
+Under **Charge → Charging settings**, tap **Home charger location** while parked at your home charger. Save the car's location (reported less than 10 minutes ago), or your phone's current location (GPS accuracy within 50 metres). The default matching radius is 100 metres; change it to 50, 150 or 250 metres if needed. The point is shared by your cars and stays in settings on this iPhone.
 
 When a new Kia reading says an unlabeled AC session is charging inside this radius, its charger defaults to **Home**. A missing, stale, offline or invalid car location does not match. Fast charging is excluded, and a later fast-charge detection removes an automatic Home label. Phone location is used only for setup, never as evidence that the car is home. Brand changes, including an explicit Unspecified choice, are respected on later readings. Historical completed sessions are not relabeled.
 
@@ -56,7 +62,8 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 
 **Find a charger** opens Google Maps or PlugShare. Choose the car's last reported location, your phone's location, or open the service without supplying coordinates. Phone location needs Scriptable's location permission. The chosen coordinates are shared with the service when opening the link. Check compatible connectors, access, price and availability there. No API key or billing setup is needed for these links.
 
-## Testers: please check (1.8 beta 14 candidate)
+## Testers: please check (1.8 beta 14)
+- [ ] Session → Charging graphs: check larger reported dots/solid lines and hollow calculated-energy dots/dotted lines. Open the help popup and return to the session. Missing battery size/power should stay unavailable.
 - [ ] Idle: original car artwork and limit controls remain. Edit AC/DC limits, navigate away/back, then Save. Compare the values with Kia.
 - [ ] Active: compare estimated cost/energy and the reported-power state. Open session details, limits and settings, and check Back returns correctly.
 - [ ] At Home: save Home GPS and prices under Charging settings. Compare a matched AC session's cost with your configured rate, then test a manual rate and receipt override.
@@ -72,7 +79,7 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
 - [ ] More: the Niro Direct logo appears at the top.
 - [ ] Extra data: Equipment Kia lists still shows the heated wheel, ventilated seats and other remote features.
-- [ ] Earlier betas: Check for updates offers beta 13, with login, settings and history retained.
+- [ ] Earlier betas: Check for updates offers beta 14, with login, settings and history retained.
 - [ ] Start a fast charge, refresh Charge and enter the station's price. After another Kia reading, compare the estimate with the charger. Record differences in energy and cost.
 - [ ] Try per-kWh, per-minute, zero/free and a one-time session fee. Cancel an edit and check the old price stays.
 - [ ] Open an older session and enter its receipt total. Check the monthly total changes. Clear the receipt and check the estimate returns.
@@ -105,7 +112,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
-- **1.8-beta.14 (candidate)**: Adopt the approved idle/active Charge layout and menu nesting using the existing artwork, fonts, palette and notched limit controls. Show Home AC running costs from GPS-matched sessions and configured home rates. Preserve manual rates/receipts, original pricing estimates and complete history.
+- **1.8-beta.14**: Adopt the approved idle/active Charge layout and menu nesting using the existing artwork, fonts, palette and notched limit controls. Show Home AC running costs from GPS-matched sessions and configured home rates. Preserve manual rates/receipts, original pricing estimates and complete history. Graphs now use larger reported markers/solid lines and hollow calculated-energy markers/dotted lines, on a separate screen with a help popup.
 - **1.8-beta.13**: Get trips presents its browser before waiting on Kia's initial page load. Includes a loading/retry page, visible Safari import fallback errors and a repeated-tap guard. Trip parsing and saved history remain compatible. iPhone verification is still requested.
 - **1.8-beta.12**: Saved Home charger GPS location, adjustable radius and automatic Home defaults for unlabeled AC charging sessions when Kia reports a recent matching car location. Manual brands stay. Missing/stale GPS and fast charging do not trigger Home labels. Setup and location stay on this iPhone.
 - **1.8-beta.11**: Add or edit charging rates after a session, including home and commercial AC. Enter optional billed kWh/minutes from the receipt. The final total minus the charging subtotal appears as Taxes and other fees, or a discount/adjustment if lower. Label chargers as Home, ten common networks listed on PlugShare, or Other; sort and filter history by brand. Battery graphs use saved readings, and new sessions record reported power where available.

@@ -9,6 +9,7 @@
 const APP_VERSION = "1.8-beta.14"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Charging graphs: larger filled dots and solid lines for Kia-reported readings; hollow dots and dotted lines for calculated energy. Graphs open on their own screen, with the legend in a How to read these graphs popup. Missing data stays unavailable.",
   "Charge screen: the existing car artwork and charge-limit controls stay prominent while idle. While charging, a compact header puts cost and session details first. Home GPS, prices, low-rate hours and battery logs are nested under Charging settings.",
   "GPS-matched Home AC sessions use your saved home electricity rates automatically. Running cost estimates now show for home charging too; an entered session rate or receipt total takes priority.",
   "Driving: Get trips now opens its window before waiting for Kia's website. A slow page no longer keeps the window hidden. Opening errors show instructions for importing from Safari.",
@@ -42,6 +43,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Session graphs: check reported dots and solid lines, calculated energy's hollow dots and dotted lines, long blank gaps and the help popup. Energy needs a saved battery size; power is never reconstructed.",
   "Charge: compare idle and active layouts. Check AC/DC limit controls, unsaved limits, Back navigation, two recent sessions and the full history. Fonts, colors and car artwork should match earlier versions.",
   "Home charging: save your Home location and electricity price under Charging settings. Check a GPS-matched AC session uses the home rate, including low-rate hours, without replacing a manual rate or receipt.",
   "Driving: Get trips → Open Kia should show a window promptly. Try a slow connection, cancel and retry, then import My Trips and compare with Kia's list.",
@@ -2356,7 +2358,7 @@ async function tableApp() {
   };
   const heroRows = () => {
     if (tab === "more") return logoRows();
-    const chargeTitles = { chargelimits: "Charge limits", chargesettings: "Charging settings", chargeprices: "Electricity plan & prices", chargelow: "Low-rate hours", batteryeff: "Batteries and efficiency" };
+    const chargeTitles = { chargelimits: "Charge limits", chargesettings: "Charging settings", chargeprices: "Electricity plan & prices", chargelow: "Low-rate hours", batteryeff: "Batteries and efficiency", chargegraphs: "Charging graphs" };
     if (!d.empty && (chargeTitles[tab] || tab === "charge" && d.charging === "on")) {
       const bk0 = new UITableRow(); bk0.height = 34;
       const bk = bk0.addButton("‹ Back"); bk.titleFont = Font.semiboldSystemFont(17); bk.titleColor = col(P.cyan); bk.leftAligned && bk.leftAligned(); bk.onTap = goBack; add(bk0);
@@ -2880,17 +2882,23 @@ async function tableApp() {
       kv("Charging losses", "12% allowance");
     }
     btn(validChargeAmount(c.paid) ? "Edit receipt total" : "Enter final receipt total", "Saves what you actually paid, including fees", null, () => editChargeReceipt(c));
-    const series = sessionSeries(c, readBattery());
-    section("Charging graphs", "Saved observations only. Gaps over 20 minutes are not joined.");
-    const graph = (label, points, unit, color) => {
-      if (points.length < 2) { setting(label, "Not enough saved readings for a graph", null, () => note(label, "Two or more readings are needed. Power is shown only when Kia actually reports it. Older sessions may only have battery readings, and nothing can reconstruct missing data.")); return; }
-      kv(label, points.length + " readings");
-      const r = new UITableRow(); r.height = 145;
-      const image = r.addImage(sessionChart(points, c, unit, color)); image.widthWeight = 100; image.centerAligned(); add(r);
-    };
-    graph("Battery level", series.soc, "%", P.cyan);
-    graph("Reported charging power", series.power, "kW", P.green);
+    setting("Charging graphs", "Battery, calculated energy and reported power", null, () => { tab = "chargegraphs"; build(); });
     setting("About these estimates", "What the car cannot tell us", null, () => note("Charging estimates", "Energy comes from battery-percentage changes and the battery size, not the charger's meter. Charging losses and battery heating can make billed energy higher. Times are the first and latest observations, not exact plug-in or billing times. A gap between readings can hide a stop or a drive. Per-minute estimates can include parked time. Idle fees, taxes and tiered tariffs are not calculated. Enter the receipt total for the final cost.\n\nEarlier records may combine separate charges at the same odometer reading. New records separate stops that the app observes. Nothing in this history leaves this iPhone."));
+  };
+  const chargeGraphsTab = () => {
+    const c = readCharges().list.find((x) => chargeKey(x) === selectedCharge);
+    if (!c) { section("Session unavailable", "It may have been cleared or belong to another car."); return; }
+    const series = sessionSeries(c, readBattery());
+    const graph = (label, points, unit, color, calculated) => {
+      if (!points.length) { kv(label, "Not available"); return; }
+      kv(label, calculated ? "Calculated" : "Reported by Kia");
+      const r = new UITableRow(); r.height = 145;
+      const image = r.addImage(sessionChart(points, c, unit, color, calculated)); image.widthWeight = 100; image.centerAligned(); add(r);
+    };
+    graph("Battery level", series.soc, "%", P.cyan, false);
+    graph("Energy added", series.energy, "kWh", P.green, true);
+    graph("Reported charging power", series.power, "kW", P.green, false);
+    setting("How to read these graphs", "", col(P.cyan), () => note("How to read these graphs", "Large filled dots: readings reported by Kia.\n\nSolid lines: connect reported readings.\n\nHollow dots and dotted lines: calculated estimates. Energy is estimated from battery-percentage change and the battery size saved with the session; it is not the charger's billed energy.\n\nGaps: no data available. Readings more than 20 minutes apart are not joined.\n\nReported readings are not independently verified against the charger. Lines do not confirm every moment between readings. Power is shown only when Kia reports it."));
   };
   const chargeRecordRow = (c) => {
     const t = new Date(c.t1), cost = sessionCost(c, getSet().price);
@@ -3526,7 +3534,7 @@ async function tableApp() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
     // A new screen starts with its sections closed. The calendar and color lists and the setup guide belong to More, so its open section stays open.
-    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew" || t === "extra" || t === "trips" || t === "session" || t === "charges" || ["chargelimits", "chargesettings", "chargeprices", "chargelow", "batteryeff"].indexOf(t) >= 0;
+    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew" || t === "extra" || t === "trips" || t === "session" || t === "charges" || ["chargelimits", "chargesettings", "chargeprices", "chargelow", "batteryeff", "chargegraphs"].indexOf(t) >= 0;
     if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
     folded = false; lined = false;
@@ -3539,9 +3547,9 @@ async function tableApp() {
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
   }
   function buildRest() {
-    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "chargelimits") chargeLimitsRows(); else if (tab === "chargesettings") chargingSettingsTab(); else if (tab === "chargeprices") chargingPricesTab(); else if (tab === "chargelow") lowRate(true); else if (tab === "batteryeff") batteryUse(true); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "trips") tripsTab(); else if (tab === "session") chargeSessionTab(); else if (tab === "charges") allChargesTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
+    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "chargelimits") chargeLimitsRows(); else if (tab === "chargesettings") chargingSettingsTab(); else if (tab === "chargeprices") chargingPricesTab(); else if (tab === "chargelow") lowRate(true); else if (tab === "batteryeff") batteryUse(true); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "trips") tripsTab(); else if (tab === "session") chargeSessionTab(); else if (tab === "chargegraphs") chargeGraphsTab(); else if (tab === "charges") allChargesTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
     else if (tab === "whatsnew") whatsNewTab(); else { carRow(); moreTab(); }
-    if (!d.empty && ["home", "charge", "chargelimits", "pre", "lock", "sched", "session"].indexOf(tab) >= 0) refreshRow(); // More has its own
+    if (!d.empty && ["home", "charge", "chargelimits", "pre", "lock", "sched", "session", "chargegraphs"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
     const f = new UITableRow(); f.height = 600; add(f);
     table.reload();
@@ -3673,6 +3681,7 @@ const tripLine = (t) => (t.n ? Math.round(t.mi) + " mi · " + t.n + (t.n === 1 ?
 
 // ---------- Charging history ----------
 function chargeBackTab(tab, sessionFrom) {
+  if (tab === "chargegraphs") return "session";
   if (tab === "session") return sessionFrom === "charges" ? "charges" : "charge";
   if (["charges", "chargelimits", "chargesettings"].indexOf(tab) >= 0) return "charge";
   if (["chargeprices", "chargelow", "batteryeff"].indexOf(tab) >= 0) return "chargesettings";
@@ -3832,7 +3841,12 @@ function sessionSeries(c, battery) {
     if (finite(r[2]) && r[2] >= 0.5) power.set(r[0], r[2]);
   });
   const ordered = (m) => Array.from(m.entries()).sort((a, b) => a[0] - b[0]);
-  return { soc: ordered(soc), power: ordered(power) };
+  const levels = ordered(soc);
+  // Only derive values at saved observation times using the session's own pack.
+  // Do not invent observations or assume today's battery size for older records.
+  const energy = finite(c.pack) && c.pack > 0 && finite(c.from) && c.from >= 0 && c.from <= 100
+    ? levels.map((p) => [p[0], Math.max(0, p[1] - c.from) / 100 * c.pack]) : [];
+  return { soc: levels, power: ordered(power), energy: energy };
 }
 function sessionChartSegments(points) {
   const parts = [];
@@ -3843,8 +3857,9 @@ function sessionChartSegments(points) {
   });
   return parts;
 }
-// A plot of saved observations. Dots are actual readings; lines stop at gaps longer than 20 minutes.
-function sessionChart(points, c, unit, color) {
+// Filled/solid denotes reported samples; hollow/dotted denotes calculated values.
+// Connecting lines are visual guides, not proof of continuous reporting.
+function sessionChart(points, c, unit, color, calculated) {
   const W = 720, H = 240, x0 = 85, x1 = W - 20, y0 = 18, y1 = H - 45, dc = new DrawContext();
   dc.size = new Size(W, H); dc.opaque = false; dc.respectScreenScale = false;
   const max = unit === "%" ? 100 : Math.max(5, Math.ceil(Math.max.apply(null, points.map((p) => p[1])) / 5) * 5);
@@ -3859,10 +3874,24 @@ function sessionChart(points, c, unit, color) {
   dc.setTextAlignedRight(); dc.drawTextInRect(Math.round(span / 60000) + " min", new Rect(x1 - 160, y1 + 10, 160, 28));
   sessionChartSegments(points).forEach((part) => {
     if (part.length < 2) return;
+    if (calculated) {
+      dc.setFillColor(col(color));
+      for (let i = 1; i < part.length; i++) {
+        const x = X(part[i - 1][0]), y = Y(part[i - 1][1]), dx = X(part[i][0]) - x, dy = Y(part[i][1]) - y;
+        const distance = Math.hypot(dx, dy);
+        // Leave the hollow endpoint markers empty; use round dots between them.
+        for (let d = 12; d < distance - 10; d += 10) dc.fillEllipse(new Rect(x + dx * d / distance - 2, y + dy * d / distance - 2, 4, 4));
+      }
+      return;
+    }
     const line = new Path(); part.forEach((p, i) => { const at = new Point(X(p[0]), Y(p[1])); if (i) line.addLine(at); else line.move(at); });
     dc.addPath(line); dc.setLineWidth(3); dc.setStrokeColor(col(color)); dc.strokePath();
   });
-  dc.setFillColor(col(color)); points.forEach((p) => dc.fillEllipse(new Rect(X(p[0]) - 4, Y(p[1]) - 4, 8, 8)));
+  dc.setFillColor(col(color)); dc.setStrokeColor(col(color)); dc.setLineWidth(3);
+  points.forEach((p) => {
+    const radius = calculated ? 8 : 9, dot = new Rect(X(p[0]) - radius, Y(p[1]) - radius, radius * 2, radius * 2);
+    if (calculated) dc.strokeEllipse(dot); else dc.fillEllipse(dot);
+  });
   return dc.getImage();
 }
 function fastGoalCost(c, d) {
