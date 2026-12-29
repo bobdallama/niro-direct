@@ -1,6 +1,6 @@
 # Regional expansion evaluation for Niro Direct
 
-Reviewed December 29, 2026, against published iPhone 1.8-beta.14. Research only: no regional account was accessed, no signup or vendor contact submitted, and no app code changed.
+Reviewed December 29, 2026, against published iPhone 1.8-beta.14. Research only: no regional account was accessed, no signup or vendor contact submitted, and no app code changed. Canada is already added to the project and is not new expansion work.
 
 ## Recommendation
 
@@ -13,7 +13,7 @@ Confidence: 90% that a read-only UK/EU prototype is technically feasible from th
 | Market | Inspected evidence | Assessment |
 | --- | --- | --- |
 | UK/Europe | Official Pleos owner-key API; upstream legacy KiaUvoApiEU and newer KiaCciApiEU/GSPA implementations | Best first read-only pilot. Backend generation and model capabilities matter for unofficial controls. |
-| Canada | KiaUvoApiCA, separate Canadian login/MFA/PIN and vehicle/control routes | Strong next candidate for an independent connector; not a hostname-only change. |
+| Canada | Existing project support; upstream also has KiaUvoApiCA with regional login/MFA/PIN and control routes | Already added. Reuse the existing implementation and keep regression coverage; do not schedule a new Canadian connector. |
 | Australia/New Zealand | KiaUvoApiAU contains separate Kia AU/NZ configurations; VehicleManager routes NZ Kia through it | Plausible later phase with testers for both markets. Shared implementation does not prove identical accounts or timezones. |
 | India | KiaUvoApiIN with region-specific implementation | Existing technical lead; validate electric-vehicle fields and commands, not only login/status. |
 | China | KiaUvoApiCN; upstream README says Hyundai live-verified while Kia constants remain untested | Defer pending Kia-specific evidence. |
@@ -34,7 +34,7 @@ For Scriptable this is an ordinary HTTPS/JSON connector with an individual owner
 
 ## Niro Direct changes required
 
-Current beta 14 has a US API base, US login/vehicle mapping and command acknowledgments. My Trips opens owners.kia.com and parses English MI/MPH text. Cost formatting hardcodes a dollar sign and the plan catalog targets US utilities. Temperature display already supports C/F, but that alone is not regional support.
+The beta 14 file inspected in this review exposes a US API base, US login/vehicle mapping and command acknowledgments. That snapshot was not a complete inventory of regional work: Canada has already been added to the project. My Trips opens owners.kia.com and parses English MI/MPH text. Cost formatting hardcodes a dollar sign and the plan catalog targets US utilities. Temperature display already supports C/F, but that alone is not regional support.
 
 1. **Account region/provider:** choose the account/vehicle's service region during setup, independently of current phone GPS, language or currency. A UK car visiting France should keep its UK/European account connector.
 2. **Provider boundary:** normalize regional vehicle lists, state, source timestamps, location freshness and feature capabilities behind the existing UI. Unknown values stay unknown. Control success must come from region-appropriate confirmations, not a successful HTTP enqueue response.
@@ -52,7 +52,7 @@ These changes can preserve the approved artwork, fonts, colors and menu format. 
 - Build a distinct UK/EU official read-only tester with individual owner credentials entered only on the phone. Validate vehicle list, SoC, AC/DC targets, plug/charging state, source time, range/odometer units and GPS.
 - Compare one parked reading and one charging session against the official Kia app. Check null/stale fields, revoked/expired credentials and account isolation.
 - Add locale/currency support with historical-data migration checks. Verify Home GPS estimates against manually configured local rates.
-- Evaluate Canadian support next, then AU/NZ. Pursue UK/EU remote controls only through an established supported client/authorized contract and live capability checks; do not bypass authentication or cryptographic protections.
+- Reuse existing Canadian support where its provider/account/unit abstractions help, while retaining its regression coverage. Evaluate AU/NZ after the UK/EU pilot. Pursue UK/EU remote controls only through an established supported client/authorized contract and live capability checks; do not bypass authentication or cryptographic protections.
 - Require regional testers before claiming compatibility. No release date or full control parity promised.
 
 ## Primary sources and inspected revisions
