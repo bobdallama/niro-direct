@@ -6,7 +6,7 @@
 // First launch offers existing Kia sign-in or the UK/Europe Pleos read-only test.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.15"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "2.0-beta.1"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Initial setup now offers UK/Europe as a read-only test using a Pleos owner key. Existing sign-ins stay on their current connection. More, Kia account lets you switch connections without deleting either account's stored data.",
