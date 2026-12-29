@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 9.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 10.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -16,7 +16,7 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Charging costs and sessions (1.8 beta 9)
+## Charging costs and sessions (1.8 beta 10)
 
 When the Charge screen detects fast charging, tap **Enter fast-charger price**. Enter the station's price in dollars per kWh or minute, plus an optional fee charged once per session. Zero means free. The price applies only to this session. The estimate updates when new Kia readings arrive; Niro Direct does not continuously read the charger's meter or wake the car to update the price.
 
@@ -26,8 +26,11 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 
 **Find a charger** opens Google Maps or PlugShare. Choose the car's last reported location, your phone's location, or open the service without supplying coordinates. Phone location needs Scriptable's location permission. The chosen coordinates are shared with the service when opening the link. Check compatible connectors, access, price and availability there. No API key or billing setup is needed for these links.
 
-## Testers: please check (1.8 beta 9)
+## Testers: please check (1.8 beta 10)
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
+- [ ] More: the Niro Direct logo appears at the top.
+- [ ] Extra data: Equipment Kia lists still shows the heated wheel, ventilated seats and other remote features.
+- [ ] Beta 8 and beta 9: Check for updates offers beta 10, with login, settings and history retained.
 - [ ] Start a fast charge, refresh Charge and enter the station's price. After another Kia reading, compare the estimate with the charger. Record differences in energy and cost.
 - [ ] Try per-kWh, per-minute, zero/free and a one-time session fee. Cancel an edit and check the old price stays.
 - [ ] Open an older session and enter its receipt total. Check the monthly total changes. Clear the receipt and check the estimate returns.
@@ -60,7 +63,9 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.10**: Combines the uploaded beta 8 with the charging additions. Restores the Niro Direct logo on More and the equipment Kia lists under Extra data. Includes fast-charger prices, receipt totals, session details and Google Maps/PlugShare links. Beta 8 and beta 9 users can update normally.
 - **1.8-beta.9**: Fast-charger prices per kWh or minute, an optional session fee, cost estimates as new Kia data arrives and a final receipt total. Tappable charging sessions, full history and observed session boundaries. New home records retain their prices. Find a charger opens Google Maps or PlugShare near the car or phone. Device and real-car testing still required.
+- **1.8-beta.8**: More opens with the Niro Direct logo. Extra data requests and displays Kia equipment information, including seat ventilation and heated steering-wheel support.
 - **1.8-beta.7**: **NEW, untested: Kia EV6, EV9 and EV3** (US). The app reads which one you have and uses its battery size. Each shows a white photo of the car. The app asks once which battery your car has.
 - **1.8-beta.6**: Simpler Lock Screen circles: set the Parameter to `lock icon` or `climate icon` for just a symbol.
 - **1.8-beta.5**: **NEW: Lock Screen looks.** Set a Lock Screen widget's Parameter to `charge`, `climate`, `lock` or `calendar` for one that shows just that and opens its screen. The Charge screen estimates the Level 1 charging time before you start.
@@ -86,4 +91,5 @@ In More, tap **Beta updates** to turn it off. The app then offers to put the reg
 - **1.4-beta.3**: Adds the calendar climate shortcut and its 15-minute timer from inside the app (More, Calendar climate), so you no longer build them by hand. The timer's times arrive switched off: turn on the ones around when you leave. Sections close again when you go to another screen. What's new, under More, shows the changes in the version you have.
 - **1.4-beta.2**: Looks for a new version each time you open the app, and shows it on Home and under More. Only a major version, such as 2.0, also pops up, once. Nothing installs until you tap it. Widgets and Shortcuts never check.
 - **1.4-beta.1**: Sections on Home, Climate and Schedules open and close when you tap their title. Closed titles show the main details, and Car status opens by itself when something is wrong. Schedules shows Calendar climate once. Adds Beta updates under More.
+
 
