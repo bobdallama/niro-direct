@@ -6,7 +6,7 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.8"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.9"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
   "Fast charging: enter a price per kWh or minute and an optional session fee. The estimate updates with new Kia readings. You can save the final receipt total afterward.",

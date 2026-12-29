@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 8.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 9.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -16,7 +16,7 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Charging costs and sessions (1.8 beta 8)
+## Charging costs and sessions (1.8 beta 9)
 
 When the Charge screen detects fast charging, tap **Enter fast-charger price**. Enter the station's price in dollars per kWh or minute, plus an optional fee charged once per session. Zero means free. The price applies only to this session. The estimate updates when new Kia readings arrive; Niro Direct does not continuously read the charger's meter or wake the car to update the price.
 
@@ -26,7 +26,7 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 
 **Find a charger** opens Google Maps or PlugShare. Choose the car's last reported location, your phone's location, or open the service without supplying coordinates. Phone location needs Scriptable's location permission. The chosen coordinates are shared with the service when opening the link. Check compatible connectors, access, price and availability there. No API key or billing setup is needed for these links.
 
-## Testers: please check (1.8 beta 8)
+## Testers: please check (1.8 beta 9)
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
 - [ ] Start a fast charge, refresh Charge and enter the station's price. After another Kia reading, compare the estimate with the charger. Record differences in energy and cost.
 - [ ] Try per-kWh, per-minute, zero/free and a one-time session fee. Cancel an edit and check the old price stays.
@@ -60,7 +60,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
-- **1.8-beta.8**: Fast-charger prices per kWh or minute, an optional session fee, cost estimates as new Kia data arrives and a final receipt total. Tappable charging sessions, full history and observed session boundaries. New home records retain their prices. Find a charger opens Google Maps or PlugShare near the car or phone. Device and real-car testing still required.
+- **1.8-beta.9**: Fast-charger prices per kWh or minute, an optional session fee, cost estimates as new Kia data arrives and a final receipt total. Tappable charging sessions, full history and observed session boundaries. New home records retain their prices. Find a charger opens Google Maps or PlugShare near the car or phone. Device and real-car testing still required.
 - **1.8-beta.7**: **NEW, untested: Kia EV6, EV9 and EV3** (US). The app reads which one you have and uses its battery size. Each shows a white photo of the car. The app asks once which battery your car has.
 - **1.8-beta.6**: Simpler Lock Screen circles: set the Parameter to `lock icon` or `climate icon` for just a symbol.
 - **1.8-beta.5**: **NEW: Lock Screen looks.** Set a Lock Screen widget's Parameter to `charge`, `climate`, `lock` or `calendar` for one that shows just that and opens its screen. The Charge screen estimates the Level 1 charging time before you start.
