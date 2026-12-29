@@ -21,7 +21,7 @@ This guide describes stable 1.8.1. Beta updates are optional.
 3. Open Niro Direct. **Sign in to Kia**.
 4. Enter the email and password you use for Kia’s app. Pick text or email for the one-time code, then enter it.
 5. Name your car. The **Setup guide** then opens; everything in it is optional.
-6. With no login saved, you can also look around using a made-up car; it sends nothing. For the UK/Europe read-only setup test, optionally turn on **More → Beta updates** and install **2.0 beta 2**. Close and reopen after installing. Existing users find the region choice under **More → Kia account → Account region / connection**.
+6. With no login saved, you can also look around using a made-up car; it sends nothing. For the UK/Europe read-only setup test, optionally turn on **More → Beta updates** and install **2.0 beta 3**. Close and reopen after installing. Existing users find the region choice under **More → Kia account → Account region / connection**.
 
 > ⚠️ The app has no Face ID or passcode of its own. Anyone holding your unlocked iPhone can unlock the car. On iOS 18 or later, touch and hold the Scriptable icon and choose **Require Face ID**. Check your widgets and automations afterward.
 

@@ -1,4 +1,4 @@
-# UK/Europe dashboard — 2.0-beta.3 candidate
+# UK/Europe dashboard — 2.0-beta.3
 
 The UK tester reported that owner-key sign-in, vehicle discovery and refreshed values matched the Kia app. This is owner-reported validation of that account and vehicle, not a claim of all-region compatibility. The new dashboard presentation still needs on-device testing.
 
@@ -30,7 +30,7 @@ This dashboard does not expose lock/unlock, climate start/stop, charging start/s
 
 ## Device checks
 
-1. Import the candidate as Niro Direct, using the existing replacement prompt if Scriptable numbers the copy.
+1. Import the beta as Niro Direct, using the existing replacement prompt if Scriptable numbers the copy.
 2. Connect using the tested key, compare Home/Charge/Climate/status with Kia, and check individual source times.
 3. Close and reopen; check remembered-key reconnect and km/miles display. With multiple vehicles, check the selected name and values.
 4. Try Connection tools, reconnect, account-region switching, cancellation and a revoked/expired key. Existing account settings/history must remain intact.

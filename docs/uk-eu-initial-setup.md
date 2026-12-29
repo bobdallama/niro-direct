@@ -1,6 +1,6 @@
-# UK/Europe setup candidate — 2.0-beta.3
+# UK/Europe setup — 2.0-beta.3
 
-This candidate incorporates the official Pleos read-only test into Niro Direct. It runs on the 2.0 beta channel and is not a full European dashboard. Existing car artwork, fonts, colors, charging controls and session history remain as in beta 14 for the existing connection.
+This beta incorporates the official Pleos read-only test into Niro Direct. It runs on the 2.0 beta channel and is not a full European dashboard. Existing car artwork, fonts, colors, charging controls and session history remain as in beta 14 for the existing connection.
 
 ## Setup
 
@@ -14,7 +14,7 @@ The existing app exposes the picker under **More → Kia account → Account reg
 
 ## Install and safety checks
 
-Import the candidate `.scriptable` package as Niro Direct. If Scriptable numbers the imported copy, run it and use the existing replacement prompt so widgets and Shortcuts point to the updated script. A separate older copy cannot apply the new connection guard.
+Import the beta `.scriptable` package as Niro Direct. If Scriptable numbers the imported copy, run it and use the existing replacement prompt so widgets and Shortcuts point to the updated script. A separate older copy cannot apply the new connection guard.
 
 With UK/Europe selected in the updated script, widgets show a read-only placeholder. Shortcuts, refresh URLs and trip imports return an explanation without accessing the existing Kia connection. The central existing Kia transport also refuses requests while UK/Europe is selected.
 
