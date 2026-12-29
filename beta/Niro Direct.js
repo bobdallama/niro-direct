@@ -6,9 +6,10 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.11"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.12"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Home charger GPS: save your home charging location under Charge. Unlabeled AC sessions near it default to Home when Kia sends a recent car location. The radius is adjustable and manual brand choices stay.",
   "Charging sessions: add or change a per-kWh or per-minute rate after charging, for home or commercial chargers. A final receipt shows the difference as Taxes and other fees, or a discount if lower.",
   "Label sessions as Home, one of ten common charging networks listed on PlugShare, or Other. Sort and filter the full history by brand. Brands are selected manually, not detected from PlugShare.",
   "Session graphs: battery percentage from saved readings, and reported charging power where available. New sessions save samples. Missing readings stay gaps; older sessions may have no graph.",
@@ -38,6 +39,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Home GPS: save the location while parked at home, then check a new AC session defaults to Home. Try charging away from home, stale location data and changing the brand manually.",
   "Old charging sessions: add a rate, enter the final total, and check the Taxes and other fees difference. A smaller total should show a discount. Try home and commercial AC too.",
   "Charging brands: label Home, ChargePoint, Electrify America, IONNA and Other, then sort and filter All charging sessions by brand.",
   "Charging graphs: compare recorded battery points and any reported power with the car. Older sessions without readings should say data is unavailable.",
@@ -2588,6 +2590,8 @@ async function tableApp() {
       } else setting("Fast charging detected", "Refresh to record this session and enter its price", null, refresh);
     }
     btn("Find a charger", "Open Google Maps or PlugShare", col(P.cyan), findCharger);
+    const home = getSet().homeCharger;
+    setting(home ? "Home charger GPS: " + (home.enabled === false ? "Off" : "On") : "Set home charger location", home ? "Defaults nearby AC sessions to Home · " + (home.radius || 100) + " m radius" : "Save a location to label home sessions automatically", null, homeChargerSettings);
     const l1 = level1Mins(d);
     if (l1 !== null) kv("Level 1 to " + (num(d.limit) !== null ? num(d.limit) : 100) + "%", "about " + (l1 >= 600 ? Math.round(l1 / 60) + " h" : hm(Math.max(5, Math.round(l1 / 5) * 5))));
     section("Charge limits");
@@ -2783,7 +2787,7 @@ async function tableApp() {
       if (!r || car !== SLOT) return;
       name = r[0].slice(0, 48);
     }
-    updateCharge(key, { brand: brand, chargerName: name });
+    updateCharge(key, { brand: brand, chargerName: name, brandSource: "manual" });
   });
   const chargeSessionTab = () => {
     const c = readCharges().list.find((x) => chargeKey(x) === selectedCharge);
@@ -2792,7 +2796,7 @@ async function tableApp() {
     const stamp = (t) => new Date(t).toLocaleDateString() + " " + clock(new Date(t));
     section("Charging session", c.observed ? "Times and energy are based on readings received from Kia." : "Earlier record: its time window may include time before or after charging.");
     kv("Charging type", c.fast ? "DC fast charging" : "AC / inferred charging");
-    btn("Charger: " + chargeBrand(c), "Tap to select Home, a network or Other", col(P.cyan), () => editChargeBrand(c));
+    btn("Charger: " + chargeBrand(c), c.brandSource === "home-gps" ? "Matched saved Home location. Tap to change." : "Tap to select Home, a network or Other", col(P.cyan), () => editChargeBrand(c));
     kv("First observation", stamp(c.t0));
     kv("Latest observation", stamp(c.t1));
     kv("Observed window", Math.round(span) + " min" + (c.open ? " · ongoing at last report" : ""));
@@ -2849,6 +2853,38 @@ async function tableApp() {
     if (!list.length) kv("History", all.length ? "No matching sessions" : "None recorded");
     list.forEach(chargeRecordRow);
   };
+  const homeChargerSettings = guard(async () => {
+    const car = SLOT, home = getSet().homeCharger;
+    const options = ["Use car's reported location", "Use my phone's current location"];
+    if (home) options.push(home.enabled === false ? "Enable automatic Home labels" : "Disable automatic Home labels", "Change matching radius", "Remove saved Home location");
+    const i = await choose("Home charger location", "Park at your home charger before saving. Car locations must be less than 10 minutes old; phone GPS accuracy must be within 50 metres. New AC sessions near this point can default to Home. The saved location stays on this iPhone and is shared by your cars.", options);
+    if (i < 0 || car !== SLOT) return;
+    const save = (value, message) => { const s = getSet(); if (value) s.homeCharger = value; else delete s.homeCharger; putSet(s); setStatus(message); };
+    if (i === 2 && home) { save(Object.assign({}, home, { enabled: home.enabled === false }), "✓ Automatic Home labels " + (home.enabled === false ? "enabled" : "disabled")); return; }
+    if (i === 3 && home) {
+      const radii = [50, 100, 150, 250], j = await choose("Home matching radius", "Choose a smaller radius if public chargers are close to home. GPS can drift indoors.", radii.map((r) => r + " metres"));
+      if (j >= 0 && car === SLOT) save(Object.assign({}, home, { radius: radii[j] }), "✓ Home radius: " + radii[j] + " m");
+      return;
+    }
+    if (i === 4 && home) {
+      if ((await confirm("Remove Home location?", "Future sessions will not be labeled Home automatically. Existing session labels stay.", "Remove", true)) && car === SLOT) save(null, "✓ Saved Home location removed");
+      return;
+    }
+    let spot;
+    if (i === 0) {
+      if (!recentChargeLocation(d, Date.now())) { await note("Recent car location needed", "Kia's car location must be less than 10 minutes old. Refresh from the car while parked at home, or use your phone's location."); return; }
+      spot = { lat: Number(d.lat), lon: Number(d.lon) };
+    } else {
+      try {
+        const p = await Location.current();
+        if (!validChargeLocation(p.latitude, p.longitude) || !Number.isFinite(p.horizontalAccuracy) || p.horizontalAccuracy < 0 || p.horizontalAccuracy > 50) {
+          await note("GPS accuracy is low", "Try again near the home charger, or use a recent car location. The phone must report accuracy within 50 metres."); return;
+        }
+        spot = { lat: p.latitude, lon: p.longitude };
+      } catch (e) { await note("Location unavailable", "Allow Scriptable to use your location, or save the car's recent location instead."); return; }
+    }
+    if (car === SLOT) save({ lat: spot.lat, lon: spot.lon, radius: home && home.radius || 100, enabled: true }, "✓ Home charger location saved");
+  });
   const findCharger = guard(async () => {
     const car = SLOT;
     const service = await choose("Find a charger", "Search opens outside Niro Direct. The location you choose is shared with that service. Check connector compatibility and station availability there.", ["Google Maps", "PlugShare"]);
@@ -3577,7 +3613,7 @@ function wipeCarData() {
     if (i > 1) kdel(KEY_CARCOLOR);
     dropChargeNotice();
   }
-  const s = getSet(); s.skipped = ""; s.multiCar = false; Object.keys(s).filter((k) => /^(carModel_|pack)/.test(k) && k !== "packKwh").forEach((k) => delete s[k]); putSet(s);
+  const s = getSet(); s.skipped = ""; s.multiCar = false; delete s.homeCharger; Object.keys(s).filter((k) => /^(carModel_|pack)/.test(k) && k !== "packKwh").forEach((k) => delete s[k]); putSet(s);
   [KEY_CARS, KEY_OWNER].forEach(kdel);
   useCar(1);
   CAR_NAME = "My Niro";
@@ -3618,6 +3654,10 @@ function addReading(log, d, s) {
     c.t1 = t; c.to = soc; c.kwh += kwh;
     c.low = (c.low || 0) + (kwh > 0 ? kwh * lowShare(last.t, t, kwh, s) : 0);
     c.fast = c.fast || fast; c.open = charging;
+    if (c.fast && c.brandSource === "home-gps") { delete c.brand; delete c.brandSource; }
+    if (!c.brand && c.brandSource !== "manual" && charging && !c.fast && chargeAtHome(d, s, t)) {
+      c.brand = "home"; c.brandSource = "home-gps";
+    }
     if (!Array.isArray(c.samples)) c.samples = [];
     // Save actual Kia observations, never a power estimate from battery gain. Zero power often means not reported.
     if (!c.samples.length && last && c.t0 === last.t) c.samples.push([last.t, last.soc, null]);
@@ -3630,6 +3670,24 @@ function addReading(log, d, s) {
   return true;
 }
 const chargeKey = (c) => c.id || "old-" + c.t0 + "-" + c.t1;
+function validChargeLocation(lat, lon) {
+  return typeof lat === "number" && typeof lon === "number" && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+}
+function recentChargeLocation(d, at) {
+  const t = Date.parse(d.locAt), age = at - t;
+  return !d.offline && validChargeLocation(d.lat, d.lon) && Number.isFinite(age) && age >= -2 * 60000 && age <= 10 * 60000;
+}
+function chargeDistanceMetres(a, b) {
+  const rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const v = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(Math.max(0, Math.min(1, v))), Math.sqrt(Math.max(0, 1 - v)));
+}
+function chargeAtHome(d, s, at) {
+  const h = s.homeCharger;
+  if (!h || h.enabled === false || !validChargeLocation(h.lat, h.lon) || !recentChargeLocation(d, at)) return false;
+  const radius = [50, 100, 150, 250].indexOf(h.radius) >= 0 ? h.radius : 100;
+  return chargeDistanceMetres(h, d) <= radius;
+}
 // Names checked against PlugShare's public network/support pages. This is a preset list, not a popularity ranking or station lookup.
 const CHARGE_BRANDS = [
   ["chargepoint", "ChargePoint"], ["electrify-america", "Electrify America"], ["evgo", "EVgo"],
