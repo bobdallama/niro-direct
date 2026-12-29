@@ -1,7 +1,7 @@
 // Paste this into a new Scriptable script and run it.
 // Loads the reviewed prototype from a fixed commit; no file import is needed.
 try {
-  const r = new Request("https://raw.githubusercontent.com/bobdallama/niro-direct/e24e3e1243197a881babb371fa2076dd9d5408da/testers/ChargePoint%20Session%20Test.js");
+  const r = new Request("https://raw.githubusercontent.com/bobdallama/niro-direct/7c08d82eca56eaec02250395fd43c06ac45010ec/testers/ChargePoint%20Session%20Test.js");
   r.timeoutInterval = 30;
   r.onRedirect = () => null;
   const code = await r.loadString();
