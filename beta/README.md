@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 10.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 11.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -16,7 +16,17 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Charging costs and sessions (1.8 beta 10)
+## Charging costs and sessions (1.8 beta 11)
+
+Open any past session to **Add charging rate** or **Edit charging rate**, for home, commercial AC or fast charging. The rate stays with that session and editing it keeps the final receipt total. Enter optional **billed kWh** or **billed minutes** from the receipt to use the charger's quantity rather than the battery/time estimate.
+
+When both a rate-based subtotal and final total are available, their difference is shown as **Taxes and other fees**. This includes any entered one-time fee; it is not added again. A lower final total is shown as **Discount / adjustment**. This is a calculated receipt difference, not an itemized tax calculation. Without a billed quantity, charger losses or missing observations may also affect it.
+
+**Charger brand** offers Home; ChargePoint, Electrify America, EVgo, Tesla, Blink, EV Connect, Shell Recharge, FLO, bp pulse and IONNA; Other with an optional name; and Unspecified. These are ten common networks whose names were checked on public PlugShare pages, not a verified top-ten ranking. Selection is manual. No station data is pulled from the licensed PlugShare API. Older records stay Unspecified until you label them; commercial AC sessions do not inherit your home rate after being labeled.
+
+**All charging sessions** is available even with fewer than five sessions. Sort newest, oldest or by charger brand, and filter Home, any network, Other or Unspecified. Sorting only changes the view.
+
+**Charging graphs** show saved battery-percentage readings and reported charging power when there are at least two points. New sessions retain up to 240 observations, including the first. Older sessions can use retained battery-log readings at the session's odometer; older power cannot be recovered. Zero or missing reported power is treated as unavailable, not estimated from battery gain. Dots are saved observations; lines do not cross gaps over 20 minutes. Missing data is clearly labeled.
 
 When the Charge screen detects fast charging, tap **Enter fast-charger price**. Enter the station's price in dollars per kWh or minute, plus an optional fee charged once per session. Zero means free. The price applies only to this session. The estimate updates when new Kia readings arrive; Niro Direct does not continuously read the charger's meter or wake the car to update the price.
 
@@ -26,7 +36,11 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 
 **Find a charger** opens Google Maps or PlugShare. Choose the car's last reported location, your phone's location, or open the service without supplying coordinates. Phone location needs Scriptable's location permission. The chosen coordinates are shared with the service when opening the link. Check compatible connectors, access, price and availability there. No API key or billing setup is needed for these links.
 
-## Testers: please check (1.8 beta 10)
+## Testers: please check (1.8 beta 11)
+- [ ] Open a completed AC and DC session; enter a rate and receipt total, then edit the rate and confirm the final total stays.
+- [ ] Enter billed kWh/minutes and compare the subtotal and Taxes and other fees difference with the receipt. Try a lower receipt total too.
+- [ ] Label Home, ChargePoint, Electrify America, IONNA and Other, then sort/filter the full history. Check old records remain Unspecified until labeled.
+- [ ] Check graphs for a session with saved readings and one without. On a 2022 Niro, missing/zero reported power must remain unavailable.
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
 - [ ] More: the Niro Direct logo appears at the top.
 - [ ] Extra data: Equipment Kia lists still shows the heated wheel, ventilated seats and other remote features.
@@ -63,6 +77,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.11**: Add or edit charging rates after a session, including home and commercial AC. Enter optional billed kWh/minutes from the receipt. The final total minus the charging subtotal appears as Taxes and other fees, or a discount/adjustment if lower. Label chargers as Home, ten common networks listed on PlugShare, or Other; sort and filter history by brand. Battery graphs use saved readings, and new sessions record reported power where available.
 - **1.8-beta.10**: Combines the uploaded beta 8 with the charging additions. Restores the Niro Direct logo on More and the equipment Kia lists under Extra data. Includes fast-charger prices, receipt totals, session details and Google Maps/PlugShare links. Beta 8 and beta 9 users can update normally.
 - **1.8-beta.9**: Fast-charger prices per kWh or minute, an optional session fee, cost estimates as new Kia data arrives and a final receipt total. Tappable charging sessions, full history and observed session boundaries. New home records retain their prices. Find a charger opens Google Maps or PlugShare near the car or phone. Device and real-car testing still required.
 - **1.8-beta.8**: More opens with the Niro Direct logo. Extra data requests and displays Kia equipment information, including seat ventilation and heated steering-wheel support.
