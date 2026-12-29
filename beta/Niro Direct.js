@@ -6,9 +6,12 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.10"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.11"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Charging sessions: add or change a per-kWh or per-minute rate after charging, for home or commercial chargers. A final receipt shows the difference as Taxes and other fees, or a discount if lower.",
+  "Label sessions as Home, one of ten common charging networks listed on PlugShare, or Other. Sort and filter the full history by brand. Brands are selected manually, not detected from PlugShare.",
+  "Session graphs: battery percentage from saved readings, and reported charging power where available. New sessions save samples. Missing readings stay gaps; older sessions may have no graph.",
   "Fast charging: enter a price per kWh or minute and an optional session fee. The estimate updates with new Kia readings. You can save the final receipt total afterward.",
   "Tap a charging history row for the observed times, battery change, estimated energy, charging type and cost. All sessions opens the rest of your history. Earlier records stay.",
   "Find a charger, under Charge: opens Google Maps or PlugShare near your phone or the car's last reported location. No API key needed.",
@@ -35,6 +38,9 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Old charging sessions: add a rate, enter the final total, and check the Taxes and other fees difference. A smaller total should show a discount. Try home and commercial AC too.",
+  "Charging brands: label Home, ChargePoint, Electrify America, IONNA and Other, then sort and filter All charging sessions by brand.",
+  "Charging graphs: compare recorded battery points and any reported power with the car. Older sessions without readings should say data is unavailable.",
   "Fast charging: enter a per-kWh or per-minute price and a fee, then compare the estimate and final receipt with the charger.",
   "Charging history: open old and new sessions, edit a receipt, and check the monthly total. Stop and restart charging at the same odometer to check separate sessions.",
   "Find a charger: try Google Maps and PlugShare near the car and phone, including cancel and location-denied paths.",
@@ -2733,7 +2739,7 @@ async function tableApp() {
     }
     lined = !endFold();
   };
-  let selectedCharge = null;
+  let selectedCharge = null, chargeSort = "newest", chargeFilter = "all";
   const openCharge = (c) => { selectedCharge = chargeKey(c); tab = "session"; build(); };
   const updateCharge = (key, changes) => {
     const log = readCharges(), c = log.list.find((x) => chargeKey(x) === key);
@@ -2743,18 +2749,20 @@ async function tableApp() {
   };
   const editChargePrice = guard(async (c) => {
     const car = SLOT, key = chargeKey(c), old = c.pricing || {};
-    const unit = await choose("Fast-charger price", "Use the price shown by the charging station. Applies only to this session.", ["Dollars per kWh", "Dollars per minute", "Remove the estimate"]);
+    const unit = await choose("Charging rate", "You can enter this after charging. It applies only to this session and keeps any receipt total you entered.", ["Dollars per kWh", "Dollars per minute", "Remove the session rate"]);
     if (unit < 0 || car !== SLOT) return;
     if (unit === 2) { updateCharge(key, { pricing: undefined }); return; }
     const u = unit === 0 ? "kwh" : "minute";
-    const r = await askText("Fast-charger price", "Enter dollars, for example 0.48. Zero means free. The optional fee is charged once. Estimates use observed battery gain or observed time; charger losses, unobserved time, idle fees and taxes can change the bill.", [
+    const r = await askText("Charging rate", "Enter dollars, for example 0.48. Zero means free. The optional fee is charged once. With a final total, its difference from the rate subtotal is listed as Taxes and other fees (estimated). Losses and unobserved charging can also affect this difference.", [
       { ph: u === "kwh" ? "Dollars per kWh" : "Dollars per minute", val: old.unit === u ? old.rate : "" },
-      { ph: "Session fee in dollars (optional)", val: old.fee || "" }
+      { ph: "Session fee in dollars (optional)", val: old.fee || "" },
+      { ph: u === "kwh" ? "Billed kWh from receipt (optional)" : "Billed minutes from receipt (optional)", val: old.unit === u && validChargeAmount(old.quantity) ? old.quantity : "" }
     ]);
     if (!r || car !== SLOT) return;
     const rate = chargeAmount(r[0]), fee = r[1] === "" ? 0 : chargeAmount(r[1]);
-    if (rate === null || fee === null) { await note("Price not saved", "Use a number from 0 to 100000, with up to four decimal places. Leave out dollar signs."); return; }
-    updateCharge(key, { pricing: { unit: u, rate: rate, fee: fee } });
+    const quantity = !r[2] ? undefined : chargeAmount(r[2]);
+    if (rate === null || fee === null || quantity === null) { await note("Price not saved", "Use a number from 0 to 100000, with up to four decimal places. Leave out dollar signs."); return; }
+    updateCharge(key, { pricing: { unit: u, rate: rate, fee: fee, quantity: quantity } });
   });
   const editChargeReceipt = guard(async (c) => {
     const car = SLOT, key = chargeKey(c);
@@ -2764,6 +2772,19 @@ async function tableApp() {
     if (paid === null) { await note("Total not saved", "Use a number from 0 to 100000, with up to four decimal places."); return; }
     updateCharge(key, { paid: paid });
   });
+  const editChargeBrand = guard(async (c) => {
+    const car = SLOT, key = chargeKey(c);
+    const i = await choose("Charger brand", "Ten common networks listed on PlugShare, plus Home and Other. Choose the brand yourself; this does not identify the station automatically.", ["Home"].concat(CHARGE_BRANDS.map((x) => x[1]), ["Other", "Unspecified"]));
+    if (i < 0 || car !== SLOT) return;
+    let brand = i === 0 ? "home" : i <= CHARGE_BRANDS.length ? CHARGE_BRANDS[i - 1][0] : i === CHARGE_BRANDS.length + 1 ? "other" : undefined;
+    let name;
+    if (brand === "other") {
+      const r = await askText("Other charger", "Optional: enter a brand or site name.", [{ ph: "Charger name", val: c.chargerName || "" }]);
+      if (!r || car !== SLOT) return;
+      name = r[0].slice(0, 48);
+    }
+    updateCharge(key, { brand: brand, chargerName: name });
+  });
   const chargeSessionTab = () => {
     const c = readCharges().list.find((x) => chargeKey(x) === selectedCharge);
     if (!c) { section("Session unavailable", "It may have been cleared or belong to another car."); return; }
@@ -2771,6 +2792,7 @@ async function tableApp() {
     const stamp = (t) => new Date(t).toLocaleDateString() + " " + clock(new Date(t));
     section("Charging session", c.observed ? "Times and energy are based on readings received from Kia." : "Earlier record: its time window may include time before or after charging.");
     kv("Charging type", c.fast ? "DC fast charging" : "AC / inferred charging");
+    btn("Charger: " + chargeBrand(c), "Tap to select Home, a network or Other", col(P.cyan), () => editChargeBrand(c));
     kv("First observation", stamp(c.t0));
     kv("Latest observation", stamp(c.t1));
     kv("Observed window", Math.round(span) + " min" + (c.open ? " · ongoing at last report" : ""));
@@ -2778,28 +2800,54 @@ async function tableApp() {
     kv("Estimated energy added", c.kwh.toFixed(1) + " kWh");
     if (c.pack) kv("Battery size used", c.pack + " kWh");
     if (c.odo !== null && c.odo !== undefined) kv("Odometer", Math.round(c.odo).toLocaleString() + " mi");
-    section("Cost", "Updates with new Kia readings. This is not a charger meter.");
+    section("Cost", "Rates and the final total can be entered after charging.");
     kv(validChargeAmount(c.paid) ? "Receipt total" : "Estimated cost", cost === null ? "Price not set" : money(cost));
-    if (c.fast) {
-      const p = c.pricing;
-      if (p) { kv("Entered rate", "$" + p.rate + (p.unit === "minute" ? " / min" : " / kWh")); kv("Session fee", money(p.fee)); }
-      btn(p ? "Edit fast-charger price" : "Enter fast-charger price", "Per kWh or minute, plus an optional fee", col(P.cyan), () => editChargePrice(c));
-    } else {
+    const p = c.pricing, breakdown = sessionBreakdown(c, getSet().price);
+    if (p) kv("Entered rate", "$" + p.rate + (p.unit === "minute" ? " / min" : " / kWh"));
+    const billed = p && validChargeAmount(p.quantity);
+    if (billed) kv(p.unit === "minute" ? "Billed time" : "Billed energy", p.quantity + (p.unit === "minute" ? " min" : " kWh"));
+    if (breakdown.subtotal !== null) kv(billed ? "Charging subtotal" : "Estimated charging subtotal", money(breakdown.subtotal));
+    if (breakdown.difference !== null) {
+      if (breakdown.difference < 0) kv("Discount / adjustment", "−" + money(-breakdown.difference));
+      else kv("Taxes and other fees", money(breakdown.difference));
+      setting("About this difference", "Calculated from the final total and charging subtotal", null, () => note("Taxes and other fees", "This is the final total minus the rate-based charging subtotal. It includes any one-time fee, so that fee is not added again. It is a calculated difference, not an itemized tax calculation. Enter the billed kWh or minutes from your receipt for a more accurate subtotal. Otherwise charger losses and missing readings can affect it too. A lower final total is shown as a discount or adjustment."));
+    } else if (p && p.fee) kv("Entered session fee", money(p.fee));
+    btn(p ? "Edit charging rate" : "Add charging rate", "Per kWh or minute, before or after charging", col(P.cyan), () => editChargePrice(c));
+    if (!p && !c.fast && (!c.brand || c.brand === "home")) {
       kv("Home pricing", validChargeAmount(c.homeRate) ? "Saved with this session" : "Uses current home settings");
       kv("Charging losses", "12% allowance");
     }
     btn(validChargeAmount(c.paid) ? "Edit receipt total" : "Enter final receipt total", "Saves what you actually paid, including fees", null, () => editChargeReceipt(c));
+    const series = sessionSeries(c, readBattery());
+    section("Charging graphs", "Saved observations only. Gaps over 20 minutes are not joined.");
+    const graph = (label, points, unit, color) => {
+      if (points.length < 2) { setting(label, "Not enough saved readings for a graph", null, () => note(label, "Two or more readings are needed. Power is shown only when Kia actually reports it. Older sessions may only have battery readings, and nothing can reconstruct missing data.")); return; }
+      kv(label, points.length + " readings");
+      const r = new UITableRow(); r.height = 145;
+      const image = r.addImage(sessionChart(points, c, unit, color)); image.widthWeight = 100; image.centerAligned(); add(r);
+    };
+    graph("Battery level", series.soc, "%", P.cyan);
+    graph("Reported charging power", series.power, "kW", P.green);
     setting("About these estimates", "What the car cannot tell us", null, () => note("Charging estimates", "Energy comes from battery-percentage changes and the battery size, not the charger's meter. Charging losses and battery heating can make billed energy higher. Times are the first and latest observations, not exact plug-in or billing times. A gap between readings can hide a stop or a drive. Per-minute estimates can include parked time. Idle fees, taxes and tiered tariffs are not calculated. Enter the receipt total for the final cost.\n\nEarlier records may combine separate charges at the same odometer reading. New records separate stops that the app observes. Nothing in this history leaves this iPhone."));
   };
   const chargeRecordRow = (c) => {
     const t = new Date(c.t1), cost = sessionCost(c, getSet().price);
-    kv((t.getMonth() + 1) + "/" + t.getDate() + " · " + Math.round(c.from) + " to " + Math.round(c.to) + "% ›", c.kwh.toFixed(1) + " kWh" + (c.fast ? " · fast" : "") + (cost !== null ? " · " + money(cost) : ""), null, () => openCharge(c));
+    btn((t.getMonth() + 1) + "/" + t.getDate() + " · " + chargeBrand(c) + " ›", Math.round(c.from) + " to " + Math.round(c.to) + "% · " + c.kwh.toFixed(1) + " kWh" + (c.fast ? " · fast" : "") + (cost !== null ? " · " + money(cost) : ""), null, () => openCharge(c), true);
   };
   const allChargesTab = () => {
-    const list = readCharges().list;
-    section("All charging sessions", "Newest first. Tap one for details.");
-    if (!list.length) kv("History", "None recorded");
-    list.slice().reverse().forEach(chargeRecordRow);
+    const all = readCharges().list, list = chargeHistoryList(all, chargeSort, chargeFilter);
+    section("All charging sessions", list.length + " of " + all.length + " sessions. Tap one for details.");
+    setting("Sort: " + (chargeSort === "brand" ? "Charger brand (A–Z)" : chargeSort === "oldest" ? "Oldest first" : "Newest first"), "Tap to change", col(P.cyan), guard(async () => {
+      const i = await choose("Sort charging history", "Within a brand, newest sessions appear first.", ["Newest first", "Oldest first", "Charger brand (A–Z)"]);
+      if (i >= 0) { chargeSort = ["newest", "oldest", "brand"][i]; build(); }
+    }));
+    const filters = [["all", "All chargers"], ["home", "Home"]].concat(CHARGE_BRANDS, [["other", "Other"], ["unspecified", "Unspecified"]]);
+    setting("Show: " + (filters.find((x) => x[0] === chargeFilter) || filters[0])[1], "Filter by Home or charging network", null, guard(async () => {
+      const i = await choose("Show charging sessions", "Older records stay Unspecified until you label them.", filters.map((x) => x[1]));
+      if (i >= 0) { chargeFilter = filters[i][0]; build(); }
+    }));
+    if (!list.length) kv("History", all.length ? "No matching sessions" : "None recorded");
+    list.forEach(chargeRecordRow);
   };
   const findCharger = guard(async () => {
     const car = SLOT;
@@ -2821,7 +2869,7 @@ async function tableApp() {
     kv("This month", monthText(list, 0, price, now));
     kv("Last month", monthText(list, 1, price, now));
     list.slice(-5).reverse().forEach(chargeRecordRow);
-    if (list.length > 5) btn("All charging sessions", list.length + " recorded. Tap for the full history.", null, () => { tab = "charges"; build(); });
+    if (list.length) btn("All charging sessions", list.length + " recorded. Sort or filter by charger brand.", null, () => { tab = "charges"; build(); });
     priceRow("price", getSet().lowOn ? "Regular price" : "Electricity price", "For the cost at home. Adds 12% for charging losses.");
     setting("How this works", "What it counts and what it can miss", null, () => note("Charging history", "The app records battery changes when it or a widget reads Kia's data. These are estimates, not a meter. Charging between missed readings may be incomplete.\n\nTap a session for details. Fast charges use the price you enter for that session; they never use your home rate. A receipt total replaces its estimate. Monthly costs include priced sessions and flag unpriced ones. Older home records use current settings; new home records save their prices. With low-rate hours on, energy counts as low rate if it could have fit in those hours. Nothing in this history leaves this iPhone."));
     if (list.length) setting("Clear history", "Deletes the recorded charges from this iPhone", col(P.red), async () => {
@@ -3570,12 +3618,36 @@ function addReading(log, d, s) {
     c.t1 = t; c.to = soc; c.kwh += kwh;
     c.low = (c.low || 0) + (kwh > 0 ? kwh * lowShare(last.t, t, kwh, s) : 0);
     c.fast = c.fast || fast; c.open = charging;
+    if (!Array.isArray(c.samples)) c.samples = [];
+    // Save actual Kia observations, never a power estimate from battery gain. Zero power often means not reported.
+    if (!c.samples.length && last && c.t0 === last.t) c.samples.push([last.t, last.soc, null]);
+    const reported = charging ? num(d.power) : null;
+    c.samples.push([t, soc, reported !== null && reported >= 0.5 && Number.isFinite(reported) ? reported : null]);
+    if (c.samples.length > 240) c.samples.splice(1, c.samples.length - 240); // retain the first point; gaps remain visible
   }
   log.last = { t: t, soc: soc, odo: odo, on: on, charging: charging, session: c && charging ? c.id : null };
   log.list = log.list.slice(-400);
   return true;
 }
 const chargeKey = (c) => c.id || "old-" + c.t0 + "-" + c.t1;
+// Names checked against PlugShare's public network/support pages. This is a preset list, not a popularity ranking or station lookup.
+const CHARGE_BRANDS = [
+  ["chargepoint", "ChargePoint"], ["electrify-america", "Electrify America"], ["evgo", "EVgo"],
+  ["tesla", "Tesla"], ["blink", "Blink"], ["ev-connect", "EV Connect"],
+  ["shell-recharge", "Shell Recharge"], ["flo", "FLO"], ["bp-pulse", "bp pulse"], ["ionna", "IONNA"]
+];
+function chargeBrand(c) {
+  if (c.brand === "home") return "Home";
+  if (c.brand === "other") return "Other" + (c.chargerName ? ": " + c.chargerName : "");
+  const b = CHARGE_BRANDS.find((x) => x[0] === c.brand);
+  return b ? b[1] : "Unspecified";
+}
+function chargeHistoryList(list, sort, brand) {
+  return list.filter((c) => !brand || brand === "all" || (brand === "unspecified" ? !c.brand : c.brand === brand)).slice().sort((a, b) => {
+    const label = sort === "brand" ? chargeBrand(a).localeCompare(chargeBrand(b)) : 0;
+    return label || (sort === "oldest" ? a.t1 - b.t1 : b.t1 - a.t1);
+  });
+}
 function activeCharge(log, d) {
   if (!log.last || !log.last.charging || d.charging !== "on" || Date.parse(d.updated) !== log.last.t) return null;
   return log.list.find((c) => c.id === log.last.session && c.open) || null;
@@ -3586,18 +3658,74 @@ function chargeAmount(text) {
   return /^\d+(\.\d{1,4})?$/.test(v) && Number.isFinite(Number(v)) && Number(v) <= 100000 ? Number(v) : null;
 }
 function validChargeAmount(v) { return typeof v === "number" && Number.isFinite(v) && v >= 0; }
-// A receipt overrides the estimate. Fast charging never inherits the home's price or AC charging-loss allowance.
-function sessionCost(c, price) {
-  if (validChargeAmount(c.paid)) return c.paid;
-  if (!c.fast) return validChargeAmount(c.homeRate) || price > 0 ? homeCost([c], price) : null;
+// Per-session rates work before or after charging, for AC and DC. Commercial AC never inherits the home tariff.
+function sessionRateSubtotal(c, price) {
   const p = c.pricing;
-  if (!p || !validChargeAmount(p.rate) || !validChargeAmount(p.fee) || ["kwh", "minute"].indexOf(p.unit) < 0) return null;
-  const units = p.unit === "minute" ? Math.max(0, c.t1 - c.t0) / 60000 : c.kwh;
-  return units * p.rate + p.fee;
+  if (!p) return !c.fast && (!c.brand || c.brand === "home") && (validChargeAmount(c.homeRate) || price > 0) ? homeCost([c], price) : null;
+  if (!validChargeAmount(p.rate) || !validChargeAmount(p.fee) || ["kwh", "minute"].indexOf(p.unit) < 0) return null;
+  const units = validChargeAmount(p.quantity) ? p.quantity : p.unit === "minute" ? Math.max(0, c.t1 - c.t0) / 60000 : c.kwh;
+  return units * p.rate;
+}
+function sessionBreakdown(c, price) {
+  const subtotal = sessionRateSubtotal(c, price), fee = c.pricing && validChargeAmount(c.pricing.fee) ? c.pricing.fee : 0;
+  const paid = validChargeAmount(c.paid) ? c.paid : null;
+  return { subtotal: subtotal, fee: fee, estimate: subtotal === null ? null : subtotal + fee, paid: paid,
+    difference: paid !== null && subtotal !== null ? Math.round((paid - subtotal) * 100) / 100 : null };
+}
+function sessionCost(c, price) {
+  const b = sessionBreakdown(c, price);
+  return b.paid !== null ? b.paid : b.estimate;
+}
+// Old sessions can use the retained battery log. Prefer session samples at duplicate timestamps.
+function sessionSeries(c, battery) {
+  const soc = new Map(), power = new Map();
+  const finite = (v) => typeof v === "number" && Number.isFinite(v);
+  (battery || []).forEach((r) => {
+    if (r[0] < c.t0 || r[0] > c.t1 || (c.odo !== null && c.odo !== undefined && r[3] !== c.odo)) return;
+    if (finite(r[1]) && r[1] >= 0 && r[1] <= 100) soc.set(r[0], r[1]);
+  });
+  (c.samples || []).forEach((r) => {
+    if (!finite(r[0]) || r[0] < c.t0 || r[0] > c.t1) return;
+    if (finite(r[1]) && r[1] >= 0 && r[1] <= 100) soc.set(r[0], r[1]);
+    if (finite(r[2]) && r[2] >= 0.5) power.set(r[0], r[2]);
+  });
+  const ordered = (m) => Array.from(m.entries()).sort((a, b) => a[0] - b[0]);
+  return { soc: ordered(soc), power: ordered(power) };
+}
+function sessionChartSegments(points) {
+  const parts = [];
+  points.forEach((p) => {
+    const last = parts.length ? parts[parts.length - 1] : null;
+    if (!last || p[0] - last[last.length - 1][0] > 20 * 60000) parts.push([p]);
+    else last.push(p);
+  });
+  return parts;
+}
+// A plot of saved observations. Dots are actual readings; lines stop at gaps longer than 20 minutes.
+function sessionChart(points, c, unit, color) {
+  const W = 720, H = 240, x0 = 85, x1 = W - 20, y0 = 18, y1 = H - 45, dc = new DrawContext();
+  dc.size = new Size(W, H); dc.opaque = false; dc.respectScreenScale = false;
+  const max = unit === "%" ? 100 : Math.max(5, Math.ceil(Math.max.apply(null, points.map((p) => p[1])) / 5) * 5);
+  const span = Math.max(1, c.t1 - c.t0), X = (t) => x0 + (x1 - x0) * (t - c.t0) / span, Y = (v) => y1 - (y1 - y0) * v / max;
+  dc.setFont(Font.systemFont(20)); dc.setTextColor(col(P.dim));
+  [0, max / 2, max].forEach((v) => {
+    const grid = new Path(); grid.move(new Point(x0, Y(v))); grid.addLine(new Point(x1, Y(v)));
+    dc.addPath(grid); dc.setLineWidth(1); dc.setStrokeColor(new Color(FGH, 0.18)); dc.strokePath();
+    dc.setTextAlignedRight(); dc.drawTextInRect(String(Math.round(v * 10) / 10) + unit, new Rect(0, Y(v) - 13, x0 - 10, 26));
+  });
+  dc.setTextAlignedLeft(); dc.drawTextInRect("0 min", new Rect(x0, y1 + 10, 120, 28));
+  dc.setTextAlignedRight(); dc.drawTextInRect(Math.round(span / 60000) + " min", new Rect(x1 - 160, y1 + 10, 160, 28));
+  sessionChartSegments(points).forEach((part) => {
+    if (part.length < 2) return;
+    const line = new Path(); part.forEach((p, i) => { const at = new Point(X(p[0]), Y(p[1])); if (i) line.addLine(at); else line.move(at); });
+    dc.addPath(line); dc.setLineWidth(3); dc.setStrokeColor(col(color)); dc.strokePath();
+  });
+  dc.setFillColor(col(color)); points.forEach((p) => dc.fillEllipse(new Rect(X(p[0]) - 4, Y(p[1]) - 4, 8, 8)));
+  return dc.getImage();
 }
 function fastGoalCost(c, d) {
   const p = c.pricing, soc = num(d.soc), goal = limitNow(d), mins = carMins(d);
-  if (!c.fast || validChargeAmount(c.paid) || !p || sessionCost(c, 0) === null || soc === null || goal === null) return null;
+  if (!c.fast || validChargeAmount(c.paid) || !p || validChargeAmount(p.quantity) || sessionCost(c, 0) === null || soc === null || goal === null) return null;
   if (p.unit === "minute" && mins === null) return null;
   const extra = p.unit === "minute" ? mins : Math.max(0, goal - soc) / 100 * (c.pack || packKwh());
   return sessionCost(c, 0) + extra * p.rate;
