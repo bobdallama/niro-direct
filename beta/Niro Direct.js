@@ -6,9 +6,10 @@
 // First launch offers existing Kia sign-in or the UK/Europe Pleos read-only test.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "2.0-beta.2"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "2.0-beta.3"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "UK/Europe: the Pleos owner-key connection now opens Home, Charge, Climate and vehicle-status pages in the app. Reported readings have individual source timestamps. Limits and climate are read-only; unavailable values stay unknown. More has connection tools, units and update checking.",
   "Batteries and efficiency is now directly on the Charge screen, above Charging settings, while idle or charging. Tap it for the existing logs, graphs and export screen. Back returns to Charge.",
   "Initial setup now offers UK/Europe as a read-only test using a Pleos owner key. Existing sign-ins stay on their current connection. More, Kia account lets you switch connections without deleting either account's stored data.",
   "Charging graphs: larger filled dots and solid lines for Kia-reported readings; hollow dots and dotted lines for calculated energy. Graphs open on their own screen, with the legend in a How to read these graphs popup. Missing data stays unavailable.",
@@ -4378,7 +4379,7 @@ const PleosReadOnly = (() => {
         if(!object(v)||typeof v.vin!=='string'||!/^[A-Z0-9]{17}$/.test(v.vin)||seen.has(v.vin))continue;
         seen.add(v.vin);
         const label=typeof v.nickname==='string'&&v.nickname.trim()?v.nickname:typeof v.sellname==='string'?v.sellname:'Kia';
-        vehicles.push({vin:v.vin,label:label.slice(0,100),type:typeof v.type==='string'?v.type:'UNKNOWN'});
+        vehicles.push({vin:v.vin,label:label.slice(0,100),model:typeof v.sellname==='string'?v.sellname.slice(0,100):'',type:typeof v.type==='string'?v.type:'UNKNOWN'});
       }
       this.vehicles=vehicles;
       if(this.selected&&!vehicles.some(v=>v.vin===this.selected))this.selected=null;
@@ -4504,12 +4505,23 @@ async function pleosMain(options={}){
         if(!vehicles.length){await pleosNote('No vehicles returned','Confirm the vehicle was linked to the Kia account when this Pleos key was issued. A later-added vehicle can require reissuing the key.');continue;}
         const pick=new Alert();pick.title='Select Kia';
         for(const v of vehicles)pick.addAction(v.label+' · …'+v.vin.slice(-4));pick.addCancelAction('Cancel');
-        const i=await pick.presentSheet();if(i>=0)client.select(vehicles[i].vin);
+        const i=options.dashboard&&vehicles.length===1?0:await pick.presentSheet();
+        if(i>=0){
+          client.select(vehicles[i].vin);
+          if(options.dashboard){
+            const result=await pleosDashboard(client,{miles});
+            if(result==='account')continue;
+            return result;
+          }
+        }
       }else if(choice===2){
         const vehicles=await client.listVehicles(),pick=new Alert();pick.title='Select Kia';
         if(!vehicles.length){await pleosNote('No vehicles','No vehicles returned by this key.');continue;}
         for(const v of vehicles)pick.addAction(v.label+' · …'+v.vin.slice(-4));pick.addCancelAction('Cancel');
-        const i=await pick.presentSheet();if(i>=0){client.select(vehicles[i].vin);last=null;}
+        const i=await pick.presentSheet();if(i>=0){
+          client.select(vehicles[i].vin);last=null;
+          if(options.dashboard){const result=await pleosDashboard(client,{miles});if(result==='account')continue;return result;}
+        }
       }else if(choice===3){last=await client.refresh();await pleosShow(last,miles);
       }else if(choice===4){if(last)await pleosShow(last,miles);else await pleosNote('No result','Connect, select a vehicle and refresh first.');
       }else if(choice===5){
@@ -4535,6 +4547,139 @@ async function pleosMain(options={}){
   }
 }
 
+// UK/EU presentation uses only this run's Pleos snapshot. No legacy account,
+// cache, battery/trip log, weather lookup or command helper is read or written.
+function pleosDashboardModel(snapshot,vehicle,miles=false,now=Date.now()){
+  const sections=snapshot?.sections||{};
+  const get=k=>sections[k]?.available?sections[k].value:null;
+  const b=get('batteries'),p=get('powertrains'),d=get('driving'),s=get('status'),l=get('locations');
+  const value=(v,unit='')=>v===null||v===undefined?'Not supplied':String(v)+unit;
+  const distance=v=>v?.km===null||v?.km===undefined?'Not supplied':(miles?v.km/1.609344:v.km).toFixed(1)+(miles?' mi':' km');
+  const temp=v=>v?.celsius===null||v?.celsius===undefined?'Not supplied':Number(v.celsius.toFixed(1))+' °C';
+  const observed=k=>{
+    const part=sections[k];
+    if(!part)return 'No reading yet';
+    if(!part.available)return 'Unavailable · '+(part.error?.kind||'unknown');
+    const f=PleosReadOnly.freshness(part.value.observed?.at,now);
+    return f.at?f.at+' · '+f.state:'Vehicle timestamp not supplied';
+  };
+  const charge=b?.charging===true?'Charging':b?.charging===false?'Not charging':'Not supplied';
+  const plug=b?.plug==='connected'?'Plugged in':b?.plug==='disconnected'?'Unplugged':'Not supplied';
+  const doors=(s?.doors||[]).flatMap((r,i)=>[[(i?'Rear':'Front')+' left door',value(r.left)],[(i?'Rear':'Front')+' right door',value(r.right)]]);
+  return {name:vehicle?.label||'My Kia',model:vehicle?.model||'',soc:b?.soc??null,charging:b?.charging??null,
+    fetchedAt:snapshot?.fetchedAt||null,hasSnapshot:!!snapshot,
+    home:[['Battery',value(b?.soc,'%')],['EV range',distance(p?.range)],['Charging',charge],['Plug',plug],['Odometer',distance(d?.odometer)],['Outside',temp(s?.outside)]],
+    charge:[['Charging',charge],['Plug',plug],['Reported state',value(b?.chargingState)],['AC charge limit',value(b?.targetAC,'%')],['DC charge limit',value(b?.targetDC,'%')],['Reported time remaining',value(b?.remainingMinutes,' min')]],
+    climate:[['Climate',value(s?.climate)],['Reported cabin target',temp(s?.cabin)],['Outside',temp(s?.outside)]],
+    status:[...doors,['Hood',value(s?.hood)],['Trunk',value(s?.trunk)],['Ignition',value(d?.ignition)],['Parked',value(d?.parked)],['Odometer',distance(d?.odometer)]],
+    location:l?.wgs84?{latitude:l.latitude,longitude:l.longitude}:null,
+    locationText:l?.wgs84?'Last reported position available':l?'No usable WGS84 position':'Not supplied',observed};
+}
+
+async function pleosDashboard(client,options={}){
+  const table=new UITable();table.showSeparators=false;
+  const vehicle=client.vehicles.find(v=>v.vin===client.selected);
+  let snapshot=null,tab='home',busy=false,closed=false,message='',exit=null,miles=options.miles===true;
+  const add=row=>{row.dismissOnSelect=false;row.backgroundColor=col(IS_LIGHT?'#f2f2f7':'#1c1c1e');table.addRow(row);return row;};
+  const text=(title,sub='',size=15,color=P.text)=>{
+    const row=new UITableRow();row.height=sub?64:44;
+    const cell=row.addText(String(title),String(sub));cell.titleFont=Font.systemFont(size);cell.titleColor=col(color);
+    cell.subtitleFont=Font.systemFont(12);cell.subtitleColor=col(P.dim);add(row);return row;
+  };
+  const heading=(title,sub='')=>{const row=text(title,sub,21);return row;};
+  const action=(title,sub,fn,dismiss=false)=>{
+    const row=text(title,sub,16,P.cyan);row.dismissOnSelect=dismiss;
+    row.onSelect=async()=>{if(closed||busy)return;try{await fn();}catch(_){if(!closed)await pleosNote('Niro Direct','The action could not be completed. Try again.');}};return row;
+  };
+  const kv=(label,val)=>{
+    const row=new UITableRow();row.height=44;
+    const a=row.addText(label);a.titleFont=Font.systemFont(15);a.titleColor=col(P.dim);a.widthWeight=48;
+    const b=row.addText(val);b.titleFont=Font.semiboldSystemFont(15);b.titleColor=col(P.text);b.rightAligned();b.widthWeight=52;add(row);
+  };
+  const source=(label,id,m)=>text(label,m.observed(id),12,P.dim);
+  const open=name=>{tab=name;build();};
+  const refresh=async()=>{
+    if(busy||closed)return;busy=true;message='Getting Kia’s reported data…';build();
+    try{const result=await client.refresh();if(!closed){snapshot=result;message='';}}
+    catch(e){if(!closed){if(e.kind==='auth')snapshot=null;message=(e.kind==='auth'?'Reconnect through More → Connection tools. ':snapshot?'Refresh failed; previous readings remain below. ':'')+(e.message||'Refresh failed.');}}
+    finally{busy=false;if(!closed)build();}
+  };
+  const update=async()=>{
+    busy=true;build();
+    try{
+      const versions=await findUpdates(true);if(closed)return;
+      if(!versions.length){await pleosNote('Up to date','Niro Direct '+verText(APP_VERSION)+' is the latest available version.');return;}
+      const next=versions[0],a=new Alert();a.title='Install '+verText(next.v)+'?';a.message=next.text+'\nYour saved account key stays.';
+      a.addAction('Install');a.addCancelAction('Cancel');
+      if(await a.presentAlert()===0&&!closed){await installUpdate(next);if(!closed)await pleosNote('Update installed','Close and reopen Niro Direct to use the new version.');}
+    }catch(_){if(!closed)await pleosNote('Update unavailable','Could not check or install the update. Try again later.');}
+    finally{busy=false;if(!closed)build();}
+  };
+  const build=()=>{
+    if(closed)return;table.removeAllRows();const m=pleosDashboardModel(snapshot,vehicle,miles);
+    if(tab!=='home')action('‹ Back','',()=>open('home'));
+    heading(tab==='home'?m.name:{charge:'Charge',climate:'Climate',status:'Vehicle status',more:'More'}[tab], 'UK/Europe · read-only');
+    if(message)text(message,'',13,P.amber);
+    if(tab==='home'||tab==='charge'){
+      if(tab==='home'||m.charging!==true){
+        try{
+          const niro=/niro/i.test(m.model),row=new UITableRow();row.height=niro?150:85;
+          row.addImage(Image.fromData(Data.fromBase64String(niro?CAR_B64S.white:LOGO_B64))).centerAligned();add(row);
+          if(niro)text('Niro illustration','',11,P.dim);
+        }catch(_){} // Missing artwork must not hide readings.
+      }
+      const row=new UITableRow();row.height=76;
+      const cell=row.addText(m.soc===null?'—':m.soc+'%');cell.titleFont=Font.boldSystemFont(54);
+      cell.titleColor=socColor(m.soc,{charging:m.charging===true?'on':'off'});add(row);
+      if(m.soc!==null){
+        const dc=new DrawContext();dc.size=new Size(340,9);dc.opaque=false;dc.respectScreenScale=true;
+        dc.setFillColor(col(P.dim,.25));dc.fillRect(new Rect(0,0,340,9));
+        dc.setFillColor(socColor(m.soc,{charging:m.charging===true?'on':'off'}));dc.fillRect(new Rect(0,0,340*m.soc/100,9));
+        const bar=new UITableRow();bar.height=24;bar.addImage(dc.getImage()).centerAligned();add(bar);
+      }
+      source('Battery data','batteries',m);
+    }
+    if(tab==='home'){
+      for(const pair of m.home.slice(1))kv(...pair);
+      source('Range data','powertrains',m);source('Driving data','driving',m);source('Status data','status',m);
+      action('Charge','Battery, reported limits and charging status',()=>open('charge'));
+      action('Climate','Reported state and temperatures',()=>open('climate'));
+      action('Vehicle status','Doors, ignition, odometer and last position',()=>open('status'));
+      action('More','Connection, units, data sources and updates',()=>open('more'));
+    }else if(tab==='charge'){
+      for(const pair of m.charge)kv(...pair);
+      text('Charging controls unavailable','This owner-data connection cannot start/stop charging or change limits.',13,P.dim);
+      text('Session history and efficiency unavailable','No imported sessions, costs, power or battery logs are supplied by this dashboard.',13,P.dim);
+    }else if(tab==='climate'){
+      for(const pair of m.climate)kv(...pair);source('Status data','status',m);
+      text('Climate controls unavailable','Reported values only. This connection cannot start or stop climate.',13,P.dim);
+    }else if(tab==='status'){
+      for(const pair of m.status)kv(...pair);source('Status data','status',m);source('Driving data','driving',m);
+      text('Door controls unavailable','A closed door is not proof that it is locked.',13,P.dim);
+      kv('Location',m.locationText);source('Location data','locations',m);
+      if(m.location)action('Show last reported position','Coordinates stay on your phone; no map opens.',()=>pleosNote('Last reported position',m.location.latitude+', '+m.location.longitude+'\n'+m.observed('locations')));
+    }else{
+      text('Niro Direct '+verText(APP_VERSION),'Official Pleos owner-data connection · no vehicle wake requests',15);
+      action('Distance units: '+(miles?'miles':'km'),'Changes display only',()=>{miles=!miles;build();});
+      action('Connection tools','Reconnect, select a vehicle, manage or forget the Pleos key',()=>{exit='account';},true);
+      action('Change account region','Existing account settings and history stay saved',()=>{exit='switch-region';},true);
+      action('Check for updates','Includes new beta versions',update);
+      if(snapshot)action('Copy redacted test summary','Excludes names, VIN, GPS, credentials and raw responses',async()=>{Pasteboard.copy(PleosReadOnly.redactedSummary(snapshot));await pleosNote('Copied','Review the redacted summary before sharing.');});
+      for(const [id,label]of [['batteries','Battery'],['powertrains','Range'],['driving','Driving'],['status','Status'],['locations','Location']])source(label+' data',id,m);
+    }
+    action(busy?'Refreshing…':'Refresh','Reads reported status without waking the car. At least one minute between reads.',refresh);
+    if(m.fetchedAt)text('Last fetched',m.fetchedAt+' · each section has its own vehicle timestamp',12,P.dim);
+    table.reload();
+  };
+  build();
+  // One initial status read after explicit connection; no timer/background polling.
+  const initial=refresh();
+  try{await table.present(false);}finally{closed=true;client.clear();}
+  // refresh catches its own errors; a late response cannot redraw a closed table.
+  void initial;
+  return exit;
+}
+
 // Provider choice belongs to the account connection, not current phone GPS.
 const KEY_ACCOUNT_PROVIDER='niro-direct.account-provider.v1';
 const KEY_PENDING_PROVIDER='niro-direct.pending-account-provider.v1';
@@ -4557,13 +4702,13 @@ async function regionalSetupRoute(){
   const existing=!!(kget(KK.user)&&kget(KK.pass));
   if(p!=='pleos'&&existing)return false; // do not interrupt working installs
   if(p==='pleos'){
-    if(await pleosMain({embedded:true,allowRegionSwitch:true})!=='switch-region')return true;
+    if(await pleosMain({embedded:true,startConnect:true,allowRegionSwitch:true,dashboard:true})!=='switch-region')return true;
   }
   while(true){
     const selected=await chooseRegionalProvider();if(!selected)return true;
     setRegionalProvider(selected);
     if(selected==='existing')return false;
-    if(await pleosMain({embedded:true,startConnect:true,allowRegionSwitch:true})!=='switch-region')return true;
+    if(await pleosMain({embedded:true,startConnect:true,allowRegionSwitch:true,dashboard:true})!=='switch-region')return true;
   }
 }
 // A live legacy table is closed before changing its active provider. This keeps

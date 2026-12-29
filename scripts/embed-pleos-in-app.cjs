@@ -4,8 +4,9 @@ let source=fs.readFileSync(file,'utf8');
 const adapter=fs.readFileSync(path.join(root,'integrations/pleos-readonly.js'),'utf8').replace(/^if\(typeof module.*module\.exports=PleosReadOnly;\s*$/m,'');
 const ui=fs.readFileSync(path.join(root,'testers/pleos-ui.js'),'utf8').replace(/^if\(typeof config.*await pleosMain\(\);Script\.complete\(\);\}\s*$/m,'');
 const routing=fs.readFileSync(path.join(root,'integrations/regional-setup.js'),'utf8');
+const dashboard=fs.readFileSync(path.join(root,'integrations/pleos-dashboard.js'),'utf8');
 if(ui.includes("if(typeof config!=="))throw Error('Standalone auto-run must not be bundled');
-const bundle=start+'\n'+adapter+'\n'+ui+'\n'+routing+'\n'+end+'\n';
+const bundle=start+'\n'+adapter+'\n'+ui+'\n'+dashboard+'\n'+routing+'\n'+end+'\n';
 if(source.includes(start)){
  const a=source.indexOf(start),b=source.indexOf(end,a);if(b<0)throw Error('Broken embedded region block');
  source=source.slice(0,a)+bundle+source.slice(b+end.length).replace(/^\n/,'');

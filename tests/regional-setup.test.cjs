@@ -16,11 +16,13 @@ function setup({stored={},choices=[],results=[],credentials=false,config={runsIn
 test('fresh setup offers existing connection, UK/EU test, or cancellation',async()=>{
  const old=setup({choices:[0]});assert.equal(await old.c.regionalSetupRoute(),false);assert.equal(old.map.get(provider),'existing');assert.equal(old.calls.length,0);
  const eu=setup({choices:[1]});assert.equal(await eu.c.regionalSetupRoute(),true);assert.equal(eu.map.get(provider),'pleos');assert.equal(eu.calls[0].startConnect,true);assert.equal(eu.calls[0].embedded,true);
+ assert.equal(eu.calls[0].dashboard,true);
  const cancel=setup({choices:[-1]});assert.equal(await cancel.c.regionalSetupRoute(),true);assert.equal(cancel.map.size,0);
 });
 test('working existing installs skip the picker; stored UK/EU always takes precedence',async()=>{
  const old=setup({credentials:true});assert.equal(await old.c.regionalSetupRoute(),false);assert.equal(old.prompts.length,0);
  const eu=setup({credentials:true,stored:{[provider]:'pleos'}});assert.equal(await eu.c.regionalSetupRoute(),true);assert.equal(eu.calls.length,1);
+ assert.equal(eu.calls[0].dashboard,true);assert.equal(eu.calls[0].startConnect,true);
 });
 test('returning from tester without connecting cannot fall through to existing sign-in',async()=>{
  const h=setup({choices:[1],results:[undefined]});assert.equal(await h.c.regionalSetupRoute(),true);assert.equal(h.map.get(provider),'pleos');

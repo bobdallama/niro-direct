@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 2.0 beta 2.** The regular version is **1.8.1**. Both move Batteries and efficiency directly onto Charge. This beta also retains the UK/Europe read-only setup test introduced in 2.0 beta 1.
+**This branch contains the 2.0 beta 3 UK/Europe dashboard candidate.** The published beta is **2.0 beta 2** and the regular version is **1.8.1**. Existing account behavior and stable code are unchanged.
 
 ## UK/Europe initial setup test (2.0 beta 1)
 
@@ -118,6 +118,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **2.0-beta.3**: UK/Europe dashboard candidate: after owner-key sign-in, show Home, Charge, Climate and vehicle-status pages with battery, range, reported AC/DC targets, charging state, odometer, doors, temperatures and per-section source times. Unknown and unavailable values stay explicit. One initial read, then manual refresh only. More has connection tools, units, redacted diagnostics and update checking. No vehicle commands, wake, imported sessions or live widgets.
 - **2.0-beta.2**: Move Batteries and efficiency directly onto the main Charge screen, above Charging settings, while idle or charging. It opens the existing battery logs, graphs and export screen; Back returns to Charge. Home GPS, electricity prices and low-rate hours remain under Charging settings. Keeps the UK/Europe read-only setup test.
 - **2.0-beta.1**: First beta of 2.0, renumbered from the 1.8 beta 15 setup candidate. Adds the UK/Europe Pleos read-only test to initial setup, plus connection switching under More, Kia account. Existing sign-ins, settings and history stay. Widgets, Shortcuts, refresh links and trip imports cannot use the existing Kia connection while UK/Europe is selected. Manual status reads only; live eligible owner-account testing is still needed.
 - **1.8-beta.14**: Adopt the approved idle/active Charge layout and menu nesting using the existing artwork, fonts, palette and notched limit controls. Show Home AC running costs from GPS-matched sessions and configured home rates. Preserve manual rates/receipts, original pricing estimates and complete history. Graphs now use larger reported markers/solid lines and hollow calculated-energy markers/dotted lines, on a separate screen with a help popup.

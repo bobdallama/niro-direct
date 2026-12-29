@@ -20,13 +20,13 @@ async function regionalSetupRoute(){
   const existing=!!(kget(KK.user)&&kget(KK.pass));
   if(p!=='pleos'&&existing)return false; // do not interrupt working installs
   if(p==='pleos'){
-    if(await pleosMain({embedded:true,allowRegionSwitch:true})!=='switch-region')return true;
+    if(await pleosMain({embedded:true,startConnect:true,allowRegionSwitch:true,dashboard:true})!=='switch-region')return true;
   }
   while(true){
     const selected=await chooseRegionalProvider();if(!selected)return true;
     setRegionalProvider(selected);
     if(selected==='existing')return false;
-    if(await pleosMain({embedded:true,startConnect:true,allowRegionSwitch:true})!=='switch-region')return true;
+    if(await pleosMain({embedded:true,startConnect:true,allowRegionSwitch:true,dashboard:true})!=='switch-region')return true;
   }
 }
 // A live legacy table is closed before changing its active provider. This keeps

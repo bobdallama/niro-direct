@@ -121,7 +121,7 @@ const PleosReadOnly = (() => {
         if(!object(v)||typeof v.vin!=='string'||!/^[A-Z0-9]{17}$/.test(v.vin)||seen.has(v.vin))continue;
         seen.add(v.vin);
         const label=typeof v.nickname==='string'&&v.nickname.trim()?v.nickname:typeof v.sellname==='string'?v.sellname:'Kia';
-        vehicles.push({vin:v.vin,label:label.slice(0,100),type:typeof v.type==='string'?v.type:'UNKNOWN'});
+        vehicles.push({vin:v.vin,label:label.slice(0,100),model:typeof v.sellname==='string'?v.sellname.slice(0,100):'',type:typeof v.type==='string'?v.type:'UNKNOWN'});
       }
       this.vehicles=vehicles;
       if(this.selected&&!vehicles.some(v=>v.vin===this.selected))this.selected=null;
@@ -248,12 +248,23 @@ async function pleosMain(options={}){
         if(!vehicles.length){await pleosNote('No vehicles returned','Confirm the vehicle was linked to the Kia account when this Pleos key was issued. A later-added vehicle can require reissuing the key.');continue;}
         const pick=new Alert();pick.title='Select Kia';
         for(const v of vehicles)pick.addAction(v.label+' · …'+v.vin.slice(-4));pick.addCancelAction('Cancel');
-        const i=await pick.presentSheet();if(i>=0)client.select(vehicles[i].vin);
+        const i=options.dashboard&&vehicles.length===1?0:await pick.presentSheet();
+        if(i>=0){
+          client.select(vehicles[i].vin);
+          if(options.dashboard){
+            const result=await pleosDashboard(client,{miles});
+            if(result==='account')continue;
+            return result;
+          }
+        }
       }else if(choice===2){
         const vehicles=await client.listVehicles(),pick=new Alert();pick.title='Select Kia';
         if(!vehicles.length){await pleosNote('No vehicles','No vehicles returned by this key.');continue;}
         for(const v of vehicles)pick.addAction(v.label+' · …'+v.vin.slice(-4));pick.addCancelAction('Cancel');
-        const i=await pick.presentSheet();if(i>=0){client.select(vehicles[i].vin);last=null;}
+        const i=await pick.presentSheet();if(i>=0){
+          client.select(vehicles[i].vin);last=null;
+          if(options.dashboard){const result=await pleosDashboard(client,{miles});if(result==='account')continue;return result;}
+        }
       }else if(choice===3){last=await client.refresh();await pleosShow(last,miles);
       }else if(choice===4){if(last)await pleosShow(last,miles);else await pleosNote('No result','Connect, select a vehicle and refresh first.');
       }else if(choice===5){
