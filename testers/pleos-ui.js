@@ -34,22 +34,25 @@ async function pleosShow(snapshot,miles){
   lines.push('Status data: '+pleosObserved(s.status));
   await pleosNote('UK/EU vehicle reading',lines.join('\n'));
 }
-async function pleosMain(){
+async function pleosMain(options={}){
   const client=new PleosReadOnly.Client(pleosTransport);let last=null,miles=false;
   let saved=null;
   if(Keychain.contains(PLEOS_TEST_KEY)){
     try{const data=JSON.parse(Keychain.get(PLEOS_TEST_KEY));if(typeof data.clientId==='string'&&typeof data.clientSecret==='string')saved=data;else Keychain.remove(PLEOS_TEST_KEY);}
     catch(_){Keychain.remove(PLEOS_TEST_KEY);}
   }
+  let startConnect=options.startConnect===true;
   while(true){
-    const a=new Alert();a.title='Niro Direct UK/EU Test 0.1.0';
+    const a=new Alert();a.title=options.embedded?'Niro Direct · UK/Europe (read-only test)':'Niro Direct UK/EU Test 0.1.0';
     a.message='Official Pleos owner-key API · read-only. Status is the latest data Kia supplied, not a request to wake the car. No controls, costs or history imports. Manual refresh only.';
     a.addAction(saved?'Connect with saved Pleos key':'Connect with Pleos key');
     a.addAction('Use a different Pleos key');a.addAction('Select vehicle');a.addAction('Refresh status');
     a.addAction('View last result');a.addAction('Show last reported location');a.addAction('Copy redacted test summary');
     a.addAction('Distance units: '+(miles?'miles':'km'));a.addAction('How to get a Pleos key');
-    a.addDestructiveAction('Forget tester credentials');a.addCancelAction('Done');
-    const choice=await a.presentSheet();if(choice<0)break;
+    a.addDestructiveAction('Forget tester credentials');
+    if(options.allowRegionSwitch)a.addAction('Change account region');
+    a.addCancelAction('Done');
+    const choice=startConnect?(startConnect=false,0):await a.presentSheet();if(choice<0)break;
     try{
       if(choice===0||choice===1){
         let credentials=choice===0?saved:null,remember=!!credentials;
@@ -95,6 +98,8 @@ async function pleosMain(){
       }else if(choice===9){
         client.clear();last=null;saved=null;if(Keychain.contains(PLEOS_TEST_KEY))Keychain.remove(PLEOS_TEST_KEY);
         await pleosNote('Forgot tester credentials','Local tester credentials removed. To revoke the key itself, use Pleos. Niro Direct settings and history are unchanged.');
+      }else if(choice===10&&options.allowRegionSwitch){
+        client.clear();last=null;return 'switch-region';
       }
     }catch(e){await pleosNote('UK/EU tester',e.message||'Test failed.');}
   }

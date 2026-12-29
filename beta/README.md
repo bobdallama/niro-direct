@@ -2,7 +2,13 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 14.** It has everything in 1.6, the regular version, plus the changes below.
+**This branch contains a 1.8 beta 15 setup test candidate. The published beta remains 1.8 beta 14.** It has everything in 1.6, the regular version, plus the changes below.
+
+## UK/Europe initial setup test (1.8 beta 15 candidate)
+
+Fresh installs can choose the existing Kia sign-in or the UK/Europe read-only Pleos test. Working sign-ins keep their current setup. Existing users can change connections under **More → Kia account → Account region / connection**, then close the table with X. The test accepts an owner Client ID/Secret, allows manual status reads, and preserves existing credentials, settings and history. It does not enable vehicle controls, widgets with live data, trip imports or charging-session imports for UK/Europe. Existing artwork, fonts, colors and charge-limit controls are unchanged.
+
+See the [setup test guide](../docs/uk-eu-initial-setup.md) for importing the candidate as a replacement and testing an eligible owner account. Canada is already added to the project and is not new scope in this test.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 

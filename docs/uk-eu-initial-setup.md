@@ -1,0 +1,25 @@
+# UK/Europe setup candidate — 1.8-beta.15
+
+This candidate incorporates the official Pleos read-only test into Niro Direct. It is not a published release or a full European dashboard. Existing car artwork, fonts, colors, charging controls and session history remain as in beta 14 for the existing connection.
+
+## Setup
+
+Fresh installs choose **Kia Access / existing setup** or **UK/Europe — read-only test**. Choose the service for the Kia account, not the phone’s GPS location. Working existing sign-ins skip this new picker. This does not add or replace Canadian support.
+
+UK/Europe opens the embedded test and prompts for a Pleos owner **Client ID** and **Client Secret**, not a Kia password. The owner can connect once or explicitly remember the key in a separate Scriptable Keychain entry. The token and fetched readings remain in memory. The existing standalone tester’s remembered key can also be reused.
+
+Choose a returned vehicle and tap **Refresh status**. Results include battery and charging status, reported AC/DC targets, remaining time, EV range, odometer, doors, climate, location availability and source timestamps when supplied. Unsupported values remain unknown. No automatic refresh, vehicle wake, commands, price calculation or history import is provided by this test.
+
+The existing app exposes the picker under **More → Kia account → Account region / connection**. Close the current table with X to finish switching. The UK/Europe menu has **Change account region** to return. Switching connections preserves existing settings, credentials and history; it does not merge vehicle data across accounts.
+
+## Install and safety checks
+
+Import the candidate `.scriptable` package as Niro Direct. If Scriptable numbers the imported copy, run it and use the existing replacement prompt so widgets and Shortcuts point to the updated script. A separate old beta-14 copy cannot apply the new connection guard.
+
+With UK/Europe selected in the updated script, widgets show a read-only placeholder. Shortcuts, refresh URLs and trip imports return an explanation without accessing the existing Kia connection. The central existing Kia transport also refuses requests while UK/Europe is selected.
+
+This is a local test candidate. No live UK/EU owner account has been tested. Eligibility and available fields must be confirmed on an owner’s account; this build does not promise support for all European countries or vehicles. See [the tester guide](uk-eu-readonly-tester.md) for API sources, data limits and key instructions.
+
+## Validation
+
+Run `node scripts/build-pleos-tester.cjs`, `node scripts/embed-pleos-in-app.cjs`, then `node --test tests/*.test.cjs`. Tests cover onboarding and cancellation, preserving existing accounts, deferred connection switching, widget/Shortcut/import isolation, embedded UI, package consistency and the existing app regressions. On-device import, initial setup and live owner-key results still need confirmation.
