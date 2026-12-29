@@ -39,6 +39,9 @@ test('idle keeps original editable AC/DC limits before search and only two recen
  assert(u.rows.findIndex(r=>r.title==='Fast charger (DC)')<u.rows.findIndex(r=>r.title==='Find a charger'));
  assert.deepEqual(u.rows.filter(r=>r.type==='session').map(r=>r.id),['3','2']);
  assert(!u.rows.some(r=>r.title==='Start charging'));assert(u.rows.some(r=>r.value==='Plug in to charge'));
+ const battery=u.rows.find(r=>r.title==='Batteries and efficiency');
+ assert(battery);assert(u.rows.indexOf(battery)<u.rows.findIndex(r=>r.title==='Charging settings'));
+ battery.onTap();assert.equal(u.ctx.tab,'batteryeff');
  u.rows.find(r=>r.title==='Charging settings').onTap();assert.equal(u.ctx.tab,'chargesettings');
 });
 test('plugged idle retains start control; editing limits retains exact save command',async()=>{
@@ -57,6 +60,7 @@ test('active GPS Home charging automatically displays its home cost and preserve
  assert.equal(u.rows.filter(r=>r.type==='session').length,0);
  u.rows.find(r=>r.title==='Stop charging').onTap();assert.equal(u.sent[0],'chargeStop');
  u.rows.find(r=>r.title==='Charge limits').onTap();assert.equal(u.ctx.tab,'chargelimits');
+ u.rows.find(r=>r.title==='Batteries and efficiency').onTap();assert.equal(u.ctx.tab,'batteryeff');
  c.pricing={unit:'kwh',rate:.5,fee:1};u.rows.length=0;u.ctx.ui.chargeTab();
  assert(u.rows.some(r=>r.title==='Estimated cost so far: $4.20'));
  c.paid=2;u.rows.length=0;u.ctx.ui.chargeTab();assert(u.rows.some(r=>r.title==='Receipt total: $2.00'));
@@ -70,15 +74,15 @@ test('unpriced GPS Home session opens home prices, while a public session opens 
 test('active state without recorded session offers refresh and stop without inventing a price',()=>{
  const u=ui(true);u.ctx.ui.chargeTab();assert(u.rows.some(r=>r.title==='Session not recorded yet'));assert(u.rows.some(r=>r.title==='Stop charging'));assert(!u.rows.some(r=>/Estimated cost/.test(r.title)));
 });
-test('settings nest home GPS, prices, low-rate hours and battery logs in approved order',()=>{
+test('settings retain home GPS, prices and low-rate hours with battery logs on Charge',()=>{
  const u=ui();u.ctx.ui.chargingSettingsTab();
- assert.deepEqual(u.rows.map(r=>r.title),['Home charger location','Electricity plan & prices','Low-rate hours','Batteries and efficiency']);
- for(const [title,tab]of [['Electricity plan & prices','chargeprices'],['Low-rate hours','chargelow'],['Batteries and efficiency','batteryeff']]){u.rows.find(r=>r.title===title).onTap();assert.equal(u.ctx.tab,tab);}
+ assert.deepEqual(u.rows.map(r=>r.title),['Home charger location','Electricity plan & prices','Low-rate hours']);
+ for(const [title,tab]of [['Electricity plan & prices','chargeprices'],['Low-rate hours','chargelow']]){u.rows.find(r=>r.title===title).onTap();assert.equal(u.ctx.tab,tab);}
 });
 test('nested Back returns to charging settings or the session source',()=>{
  const c=vm.createContext({});vm.runInContext(source.slice(source.indexOf('function chargeBackTab('),source.indexOf('// Estimated from the battery level')),c);
- for(const tab of ['chargeprices','chargelow','batteryeff'])assert.equal(c.chargeBackTab(tab),'chargesettings');
- for(const tab of ['chargesettings','chargelimits','charges'])assert.equal(c.chargeBackTab(tab),'charge');
+ for(const tab of ['chargeprices','chargelow'])assert.equal(c.chargeBackTab(tab),'chargesettings');
+ for(const tab of ['chargesettings','chargelimits','charges','batteryeff'])assert.equal(c.chargeBackTab(tab),'charge');
  assert.equal(c.chargeBackTab('session','charges'),'charges');assert.equal(c.chargeBackTab('session','charge'),'charge');assert.equal(c.chargeBackTab('home'),null);
 });
 test('GPS Home pricing snapshots low-hour rates and does not rewrite completed sessions',()=>{
