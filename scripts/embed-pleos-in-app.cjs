@@ -1,0 +1,17 @@
+const fs=require('node:fs'),path=require('node:path'),root=path.resolve(__dirname,'..');
+const file=path.join(root,'beta/Niro Direct.js'),start='// ---------- Bundled UK/EU read-only setup ----------',end='// ---------- End bundled UK/EU setup ----------';
+let source=fs.readFileSync(file,'utf8');
+const adapter=fs.readFileSync(path.join(root,'integrations/pleos-readonly.js'),'utf8').replace(/^if\(typeof module.*module\.exports=PleosReadOnly;\s*$/m,'');
+const ui=fs.readFileSync(path.join(root,'testers/pleos-ui.js'),'utf8').replace(/^if\(typeof config.*await pleosMain\(\);Script\.complete\(\);\}\s*$/m,'');
+const routing=fs.readFileSync(path.join(root,'integrations/regional-setup.js'),'utf8');
+if(ui.includes("if(typeof config!=="))throw Error('Standalone auto-run must not be bundled');
+const bundle=start+'\n'+adapter+'\n'+ui+'\n'+routing+'\n'+end+'\n';
+if(source.includes(start)){
+ const a=source.indexOf(start),b=source.indexOf(end,a);if(b<0)throw Error('Broken embedded region block');
+ source=source.slice(0,a)+bundle+source.slice(b+end.length).replace(/^\n/,'');
+}else{
+ const entry='// ---------- Entry point ----------';if(!source.includes(entry))throw Error('Entry marker missing');source=source.replace(entry,bundle+'\n'+entry);
+}
+fs.writeFileSync(file,source);
+const packageFile=path.join(root,'beta/Niro Direct.scriptable'),metadata=JSON.parse(fs.readFileSync(packageFile,'utf8'));metadata.script=source;
+fs.writeFileSync(packageFile,JSON.stringify(metadata,null,2)+'\n');

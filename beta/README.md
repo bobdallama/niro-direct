@@ -2,7 +2,13 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 14.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 2.0 beta 1.** The regular version is **1.8**, promoted from 1.8 beta 14. This beta adds the UK/Europe read-only setup test to that release.
+
+## UK/Europe initial setup test (2.0 beta 1)
+
+Fresh installs can choose the existing Kia sign-in or the UK/Europe read-only Pleos test. Working sign-ins keep their current setup. Existing users can change connections under **More → Kia account → Account region / connection**, then close the table with X. The test accepts an owner Client ID/Secret, allows manual status reads, and preserves existing credentials, settings and history. It does not enable vehicle controls, widgets with live data, trip imports or charging-session imports for UK/Europe. Existing artwork, fonts, colors and charge-limit controls are unchanged.
+
+See the [setup test guide](../docs/uk-eu-initial-setup.md) for importing the beta as a replacement and testing an eligible owner account. Canada is already added to the project and is not new scope in this test.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -112,6 +118,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **2.0-beta.1**: First beta of 2.0, renumbered from the 1.8 beta 15 setup candidate. Adds the UK/Europe Pleos read-only test to initial setup, plus connection switching under More, Kia account. Existing sign-ins, settings and history stay. Widgets, Shortcuts, refresh links and trip imports cannot use the existing Kia connection while UK/Europe is selected. Manual status reads only; live eligible owner-account testing is still needed.
 - **1.8-beta.14**: Adopt the approved idle/active Charge layout and menu nesting using the existing artwork, fonts, palette and notched limit controls. Show Home AC running costs from GPS-matched sessions and configured home rates. Preserve manual rates/receipts, original pricing estimates and complete history. Graphs now use larger reported markers/solid lines and hollow calculated-energy markers/dotted lines, on a separate screen with a help popup.
 - **1.8-beta.13**: Get trips presents its browser before waiting on Kia's initial page load. Includes a loading/retry page, visible Safari import fallback errors and a repeated-tap guard. Trip parsing and saved history remain compatible. iPhone verification is still requested.
 - **1.8-beta.12**: Saved Home charger GPS location, adjustable radius and automatic Home defaults for unlabeled AC charging sessions when Kia reports a recent matching car location. Manual brands stay. Missing/stale GPS and fast charging do not trigger Home labels. Setup and location stay on this iPhone.

@@ -1,6 +1,6 @@
 # Niro Direct: new user guide
 
-For version 1.8 beta 6. Screenshots are previews drawn from the app's code with made-up data, so your iPhone may look a little different.
+For stable version 1.8, promoted from 1.8 beta 14. Screenshots are older previews with made-up data; the current charging layout and menu nesting can differ. The separate 2.0 beta adds a UK/Europe read-only setup test, described in its [setup guide](docs/uk-eu-initial-setup.md).
 
 ## What Niro Direct is
 
@@ -14,14 +14,14 @@ You need:
 
 ## Install and first sign-in
 
-This guide describes the beta, so turn beta updates on after installing.
+This guide describes stable 1.8. Beta updates are optional.
 
 1. Install Scriptable from the App Store.
 2. Open the [Niro Direct page on GitHub](https://github.com/bobdallama/niro-direct) and follow its install steps. Keep the script name exactly **Niro Direct**, because widgets and shortcuts find it by name.
 3. Open Niro Direct. **Sign in to Kia**.
 4. Enter the email and password you use for Kia’s app. Pick text or email for the one-time code, then enter it.
 5. Name your car. The **Setup guide** then opens; everything in it is optional.
-6. Tap **More**, then **Beta updates**, then **Turn on**, and install the beta it offers. Close the app and open it again. With no login saved, the beta also offers a made-up car to look around, which sends nothing.
+6. With no login saved, you can also look around using a made-up car; it sends nothing. For the UK/Europe read-only setup test, optionally turn on **More → Beta updates** and install **2.0 beta 1**. Close and reopen after installing. Existing users find the region choice under **More → Kia account → Account region / connection**.
 
 > ⚠️ The app has no Face ID or passcode of its own. Anyone holding your unlocked iPhone can unlock the car. On iOS 18 or later, touch and hold the Scriptable icon and choose **Require Face ID**. Check your widgets and automations afterward.
 
@@ -44,7 +44,7 @@ At the top are the battery percent, range, when Kia was last updated, and a pict
 | Schedules | Next calendar event | **On** or **Off** for calendar climate; tap for events |
 | Car status | Tires, cable, 12V battery, fault codes | Tap to open |
 | Mileage and service | Odometer, next service, recent efficiency | Tap to open |
-| Driving (beta) | Your imported trips | Tap to open |
+| Driving | Your imported trips | Tap to open |
 | More | Settings and account | Tap to open |
 
 **Refresh**, at the bottom, reads what Kia has saved and does not wake the car. To ask the car itself, use **More**, **Update car data**, **Refresh from the car**. That wakes it and uses a little 12V battery, so use it sparingly.
@@ -107,14 +107,17 @@ Tap the **Charge** row on Home.
 - **Level 1 estimate**: while the car is not charging, a line shows about how long a Level 1 outlet would take to reach your home charger limit. Treat it as rough.
 - **Charge limits**: set **Home charger (AC)** and **Fast charger (DC)** from 50% to 100%, then tap **Save limits**. Nothing is sent until you do.
 - **Charging level and time left**: shown when it can be worked out. The time is the car’s estimate, or the app’s own if the car sends none.
-- **Low-rate hours**: turn it on and set the hours and price, or use **Find my plan**. You get a warning when you tap Start outside those hours. It does not delay charging; set that on the car’s screen.
-- **Charging history**: energy and estimated home cost for this month and last, plus recent charges. Clear history and Clear battery log delete these records. It is estimated from battery readings, so it can read low. Enter your price in cents per kWh.
-- **Batteries and efficiency**: miles per kWh, main and 12V battery charts for 7 or 30 days, and where trip energy went. **Save as a text file** exports the battery log.
+- **Charging settings**: contains **Home charger location**, **Electricity plan & prices**, **Low-rate hours**, and **Batteries and efficiency**. A recent GPS match at Home defaults an AC session to Home and uses your saved home rates unless you entered a session rate or receipt.
+- **Low-rate hours**, under Charging settings: turn it on and set the hours and price, or use **Find my plan**. You get a warning when you tap Start outside those hours. It does not delay charging; set that on the car’s screen.
+- **Charging history**: the main screen shows two recent sessions and **View all sessions**. Open a session to enter or change a rate and final total, choose a charger brand, or view available graphs. The difference between the estimated base price and receipt is shown as taxes/fees or a discount. Full history includes monthly totals and sorting/filtering by brand. Clear actions delete saved records.
+- **Session graphs**: large filled dots and solid lines show reported readings; hollow dots and dotted lines show calculated energy. Missing data stays unavailable. **How to read these graphs** opens the help popup on the separate graph screen.
+- **Batteries and efficiency**, under Charging settings: miles per kWh, main and 12V battery charts for 7 or 30 days, and where trip energy went. **Save as a text file** exports the battery log.
+- **Find a charger**: opens Google Maps or PlugShare near your phone or the car's last reported location. It does not import charger-account data.
 
 Under **More**, **Charging**:
 
 - **Home charger**: Level 1 (the default), Level 2, or your own kW. It is used for time estimates and cost.
-- **Charging notification** (beta): off by default; choose **Fast charging only** or **All charging**. Open the app after you plug in so it knows, and expect the real finish time to differ.
+- **Charging notification**: off by default; choose **Fast charging only** or **All charging**. Open the app after you plug in so it knows, and expect the real finish time to differ.
 
 The 12V figure is a charge level, not volts. If it stays low, have the battery checked.
 
@@ -123,7 +126,7 @@ The 12V figure is a charge level, not volts. If it stays low, have the battery c
 <img src="images/guide/batteries.png" alt="Batteries and efficiency" width="300">
 </p>
 
-## Driving and trips (beta)
+## Driving and trips
 
 The app does not collect trips on its own; you bring them in from **My Trips** on Kia’s website.
 
@@ -245,7 +248,7 @@ Under **More**, **Walk-away lock**, follow the steps to lock when your phone dis
 
 The app checks for new versions when you open it and installs only when you tap **Install**. Installing replaces any edits you made to the script. Turning **Beta updates** off offers to put the regular version back. Betas get less testing.
 
-### Multiple cars (beta, very new)
+### Multiple cars (limited testing)
 
 1. Open **More**, **Car and display**, **Multiple cars**.
 2. Switch cars with the **Car** row at the top of Home.
@@ -283,3 +286,4 @@ Your Kia login stays in the iPhone’s Keychain. Trips, charging history, the ba
 | Lock Screen widget looks old after an update | Remove it and add it again |
 | No trips imported | Wait for My Trips to show, scroll to the end, then tap X |
 | A shortcut can’t find the app | Name the script exactly Niro Direct |
+
