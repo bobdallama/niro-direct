@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 11.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 12.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -16,7 +16,15 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Charging costs and sessions (1.8 beta 11)
+## Home charger GPS (1.8 beta 12)
+
+Under **Charge**, tap **Set home charger location** while parked at your home charger. Save the car's location (reported less than 10 minutes ago), or your phone's current location (GPS accuracy within 50 metres). The default matching radius is 100 metres; change it to 50, 150 or 250 metres if needed. The point is shared by your cars and stays in settings on this iPhone.
+
+When a new Kia reading says an unlabeled AC session is charging inside this radius, its charger defaults to **Home**. A missing, stale, offline or invalid car location does not match. Fast charging is excluded, and a later fast-charge detection removes an automatic Home label. Phone location is used only for setup, never as evidence that the car is home. Brand changes, including an explicit Unspecified choice, are respected on later readings. Historical completed sessions are not relabeled.
+
+You can disable matching or remove the saved point without changing past labels. Signing out removes the point with the other car data. This runs when the app or widget reads Kia data; it is not a background arrival geofence and does not start charging or send commands. GPS drift or nearby public AC chargers can still cause a wrong default, so check the label and use a smaller radius where needed.
+
+## Charging costs and sessions (1.8 beta 12)
 
 Open any past session to **Add charging rate** or **Edit charging rate**, for home, commercial AC or fast charging. The rate stays with that session and editing it keeps the final receipt total. Enter optional **billed kWh** or **billed minutes** from the receipt to use the charger's quantity rather than the battery/time estimate.
 
@@ -36,7 +44,10 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 
 **Find a charger** opens Google Maps or PlugShare. Choose the car's last reported location, your phone's location, or open the service without supplying coordinates. Phone location needs Scriptable's location permission. The chosen coordinates are shared with the service when opening the link. Check compatible connectors, access, price and availability there. No API key or billing setup is needed for these links.
 
-## Testers: please check (1.8 beta 11)
+## Testers: please check (1.8 beta 12)
+- [ ] Save Home from the car and phone while parked at the charger. Check the new AC session defaults to Home.
+- [ ] Try an away session, stale GPS, fast charging near home and a manually changed brand. They should not be auto-labeled Home.
+- [ ] Change the radius, disable matching and remove the point. Confirm historical labels remain.
 - [ ] Open a completed AC and DC session; enter a rate and receipt total, then edit the rate and confirm the final total stays.
 - [ ] Enter billed kWh/minutes and compare the subtotal and Taxes and other fees difference with the receipt. Try a lower receipt total too.
 - [ ] Label Home, ChargePoint, Electrify America, IONNA and Other, then sort/filter the full history. Check old records remain Unspecified until labeled.
@@ -44,7 +55,7 @@ Energy is estimated from battery percentage and battery size. Billed energy can 
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
 - [ ] More: the Niro Direct logo appears at the top.
 - [ ] Extra data: Equipment Kia lists still shows the heated wheel, ventilated seats and other remote features.
-- [ ] Beta 8 and beta 9: Check for updates offers beta 10, with login, settings and history retained.
+- [ ] Earlier betas: Check for updates offers beta 12, with login, settings and history retained.
 - [ ] Start a fast charge, refresh Charge and enter the station's price. After another Kia reading, compare the estimate with the charger. Record differences in energy and cost.
 - [ ] Try per-kWh, per-minute, zero/free and a one-time session fee. Cancel an edit and check the old price stays.
 - [ ] Open an older session and enter its receipt total. Check the monthly total changes. Clear the receipt and check the estimate returns.
@@ -77,6 +88,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.12**: Saved Home charger GPS location, adjustable radius and automatic Home defaults for unlabeled AC charging sessions when Kia reports a recent matching car location. Manual brands stay. Missing/stale GPS and fast charging do not trigger Home labels. Setup and location stay on this iPhone.
 - **1.8-beta.11**: Add or edit charging rates after a session, including home and commercial AC. Enter optional billed kWh/minutes from the receipt. The final total minus the charging subtotal appears as Taxes and other fees, or a discount/adjustment if lower. Label chargers as Home, ten common networks listed on PlugShare, or Other; sort and filter history by brand. Battery graphs use saved readings, and new sessions record reported power where available.
 - **1.8-beta.10**: Combines the uploaded beta 8 with the charging additions. Restores the Niro Direct logo on More and the equipment Kia lists under Extra data. Includes fast-charger prices, receipt totals, session details and Google Maps/PlugShare links. Beta 8 and beta 9 users can update normally.
 - **1.8-beta.9**: Fast-charger prices per kWh or minute, an optional session fee, cost estimates as new Kia data arrives and a final receipt total. Tappable charging sessions, full history and observed session boundaries. New home records retain their prices. Find a charger opens Google Maps or PlugShare near the car or phone. Device and real-car testing still required.
