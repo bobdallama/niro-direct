@@ -6,9 +6,10 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.12"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.13"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Driving: Get trips now opens its window before waiting for Kia's website. A slow page no longer keeps the window hidden. Opening errors show instructions for importing from Safari.",
   "Home charger GPS: save your home charging location under Charge. Unlabeled AC sessions near it default to Home when Kia sends a recent car location. The radius is adjustable and manual brand choices stay.",
   "Charging sessions: add or change a per-kWh or per-minute rate after charging, for home or commercial chargers. A final receipt shows the difference as Taxes and other fees, or a discount if lower.",
   "Label sessions as Home, one of ten common charging networks listed on PlugShare, or Other. Sort and filter the full history by brand. Brands are selected manually, not detected from PlugShare.",
@@ -39,6 +40,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Driving: Get trips → Open Kia should show a window promptly. Try a slow connection, cancel and retry, then import My Trips and compare with Kia's list.",
   "Home GPS: save the location while parked at home, then check a new AC session defaults to Home. Try charging away from home, stale location data and changing the brand manually.",
   "Old charging sessions: add a rate, enter the final total, and check the Taxes and other fees difference. A smaller total should show a discount. Try home and commercial AC too.",
   "Charging brands: label Home, ChargePoint, Electrify America, IONNA and Other, then sort and filter All charging sessions by brand.",
@@ -2492,22 +2494,26 @@ async function tableApp() {
     drivingRows();
     btn("More", "Settings, calendars, Kia account", null, () => { tab = "more"; build(); });
   };
-  // Kia's own website in a window. The person signs in there; the page is read only after Done, only on kia.com, and only for trips.
+  // Show the window before waiting on Kia's network/login page.
+  let tripsOpening = false;
   const getTrips = async () => {
-    const which = multiCars() ? " On the site, pick this car first." : "";
-    if (!(await confirm("Get trips?", "Kia's website opens. Sign in if it asks, open My Trips and choose your dates. Scroll to the last trip, then tap X at the top left." + which, "Open Kia", false))) return;
-    const car = SLOT;
+    if (tripsOpening) return;
+    tripsOpening = true;
     working++;
     try {
-      const w = new WebView();
-      try { await w.loadURL("https://owners.kia.com/us/en/locations.html?page=my-trips"); } catch (e) { console.log(String(e)); }
-      await w.present(true);
+      const which = multiCars() ? " On the site, pick this car first." : "";
+      if (!(await confirm("Get trips?", "Kia's website opens. Sign in if it asks, open My Trips and choose your dates. Scroll to the last trip, then tap X at the top left." + which, "Open Kia", false))) return;
+      const car = SLOT;
+      const page = await readKiaTripsPage();
       setStatus("Reading your trips…");
-      const text = await w.evaluateJavaScript("/(^|\\.)kia\\.com$/.test(location.hostname) ? document.body.innerText : ''");
-      const msg = car !== SLOT ? "The car changed. Nothing was imported." : isTripText(String(text)) ? importTrips(String(text)) : "No trips on the page. Open My Trips and wait for them to show before tapping X.";
+      const text = page.text;
+      const msg = car !== SLOT ? "The car changed. Nothing was imported." : isTripText(String(text)) ? importTrips(String(text)) : !isTripText(String(text)) && page.loadFailed ? "Kia's page did not finish loading. Try Get trips again, or open My Trips in Safari, copy the list and use Import trips." : "No trips on the page. Open My Trips and wait for them to show before tapping X.";
       setStatus("");
       await note(msg.charAt(0) === "✓" ? "Trips imported" : "No trips imported", msg);
-    } catch (e) { setStatus("✕ Kia's page could not be read. " + String(e && e.message || e)); } finally { working--; }
+    } catch (e) {
+      setStatus("✕ My Trips could not be opened or read.");
+      await note("My Trips could not be opened", "Try Get trips again. You can also open My Trips on owners.kia.com in Safari, copy the trip list, then use Driving → Import trips.");
+    } finally { working--; tripsOpening = false; }
   };
   let tripRange = null; // the period whose trips are being looked at
   const tripDetail = (x) => {
@@ -3521,6 +3527,25 @@ function rangeWarning(range, drive) {
 }
 
 // ---------- Trips ----------
+// The initial network load must not prevent the browser window from appearing.
+// The website keeps its own login; only visible trip text is read after closing.
+async function readKiaTripsPage() {
+  const url = "https://owners.kia.com/us/en/locations.html?page=my-trips";
+  const w = new WebView();
+  await w.loadHTML('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>My Trips</title><body style="font:18px -apple-system;padding:24px"><h2>Opening Kia My Trips…</h2><p>Sign in, choose My Trips and your dates, then scroll to the last trip. Tap X when ready to import.</p><p>If the page does not open, <a href="' + url + '">tap here to open Kia</a>, or close this window and use Import trips with text copied from Safari.</p></body>');
+  const request = new Request(url);
+  request.timeoutInterval = 25;
+  let loadFailed = false;
+  // Handle rejection immediately, but do not wait for the network before present().
+  w.loadRequest(request).catch(() => { loadFailed = true; });
+  await w.present(true);
+  const read = function () {
+    if (location.protocol !== "https:" || !/(^|\.)kia\.com$/i.test(location.hostname)) return "";
+    return document.body ? document.body.innerText : "";
+  };
+  const text = await w.evaluateJavaScript("(" + read.toString() + ")()");
+  return { text: typeof text === "string" ? text : "", loadFailed: loadFailed };
+}
 const isTripText = (t) => /AVG\s+SPEED/i.test(t) && /Electricity\s+Used/i.test(t);
 // Reads text copied from the My Trips page, or taken from a PDF of it. The two put the lines in different orders, so each kind of
 // line is matched by its place among its own kind. If anything doesn't add up, nothing is taken: a wrong trip is worse than none.
@@ -4189,4 +4214,3 @@ if (!slot) {
   if (!(await replaceOld())) await tableApp();
 }
 Script.complete();
-
