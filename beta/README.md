@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 1.8 beta 7.** It has everything in 1.6, the regular version, plus the changes below.
+**The newest beta is 1.8 beta 8.** It has everything in 1.6, the regular version, plus the changes below.
 
 **New here?** Read the [new user guide](../GUIDE.md), with pictures.
 
@@ -16,8 +16,25 @@ Test versions of Niro Direct. They get less testing than the regular version, so
 
 Your Kia login and settings stay. A beta that you import by hand finds newer betas only after you turn on **Beta updates** under More.
 
-## Testers: please check (1.8 beta 7)
+## Charging costs and sessions (1.8 beta 8)
+
+When the Charge screen detects fast charging, tap **Enter fast-charger price**. Enter the station's price in dollars per kWh or minute, plus an optional fee charged once per session. Zero means free. The price applies only to this session. The estimate updates when new Kia readings arrive; Niro Direct does not continuously read the charger's meter or wake the car to update the price.
+
+Tap a charging history row for the observed first/latest times, battery change, estimated energy, type, odometer and cost. **All charging sessions** opens the rest of the saved history. Enter a **final receipt total** to replace the estimate with what you actually paid, including taxes and fees. Clear that total to use the estimate again. Monthly totals include priced home and fast sessions and mark unpriced sessions.
+
+Energy is estimated from battery percentage and battery size. Billed energy can be higher because of losses, heating and other loads. Per-minute estimates use the observed window, not exact billing time, and can include parked time. Tiered prices, idle fees and taxes are not calculated. New home sessions save their prices; old home sessions still use current settings. New sessions separate observed stops, unplugs and drives. Gaps can still hide separate charges; old records are preserved without guessing where to split them.
+
+**Find a charger** opens Google Maps or PlugShare. Choose the car's last reported location, your phone's location, or open the service without supplying coordinates. Phone location needs Scriptable's location permission. The chosen coordinates are shared with the service when opening the link. Check compatible connectors, access, price and availability there. No API key or billing setup is needed for these links.
+
+## Testers: please check (1.8 beta 8)
 Try what applies to you, with the car parked outdoors. The same list is under More, What's new.
+- [ ] Start a fast charge, refresh Charge and enter the station's price. After another Kia reading, compare the estimate with the charger. Record differences in energy and cost.
+- [ ] Try per-kWh, per-minute, zero/free and a one-time session fee. Cancel an edit and check the old price stays.
+- [ ] Open an older session and enter its receipt total. Check the monthly total changes. Clear the receipt and check the estimate returns.
+- [ ] Stop charging, refresh, then start again at the same odometer. Check a separate session appears without the previous price.
+- [ ] Open each of the latest five sessions and the full history. Check Back returns to Charge and earlier records remain.
+- [ ] Find a charger: try both services, car location and phone location, with and without the apps installed. Check location-denied and cancel paths too.
+- [ ] With two cars, enter a price for each and confirm their histories and costs stay separate.
 - [ ] Extra data, under More, Update car data: check the model, year and trim at the top match your car.
 - [ ] EV6, EV9 or EV3: check the battery size under More, Car and display, then battery, range, lock, doors and charging against the car.
 - [ ] EV6, EV9 or EV3, parked outdoors: try Start heat, then Start auto with a seat on, and check what the car did and how long it ran.
@@ -43,6 +60,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **1.8-beta.8**: Fast-charger prices per kWh or minute, an optional session fee, cost estimates as new Kia data arrives and a final receipt total. Tappable charging sessions, full history and observed session boundaries. New home records retain their prices. Find a charger opens Google Maps or PlugShare near the car or phone. Device and real-car testing still required.
 - **1.8-beta.7**: **NEW, untested: Kia EV6, EV9 and EV3** (US). The app reads which one you have and uses its battery size. Each shows a white photo of the car. The app asks once which battery your car has.
 - **1.8-beta.6**: Simpler Lock Screen circles: set the Parameter to `lock icon` or `climate icon` for just a symbol.
 - **1.8-beta.5**: **NEW: Lock Screen looks.** Set a Lock Screen widget's Parameter to `charge`, `climate`, `lock` or `calendar` for one that shows just that and opens its screen. The Charge screen estimates the Level 1 charging time before you start.
@@ -68,3 +86,4 @@ In More, tap **Beta updates** to turn it off. The app then offers to put the reg
 - **1.4-beta.3**: Adds the calendar climate shortcut and its 15-minute timer from inside the app (More, Calendar climate), so you no longer build them by hand. The timer's times arrive switched off: turn on the ones around when you leave. Sections close again when you go to another screen. What's new, under More, shows the changes in the version you have.
 - **1.4-beta.2**: Looks for a new version each time you open the app, and shows it on Home and under More. Only a major version, such as 2.0, also pops up, once. Nothing installs until you tap it. Widgets and Shortcuts never check.
 - **1.4-beta.1**: Sections on Home, Climate and Schedules open and close when you tap their title. Closed titles show the main details, and Car status opens by itself when something is wrong. Schedules shows Calendar climate once. Adds Beta updates under More.
+
