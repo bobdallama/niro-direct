@@ -6,9 +6,11 @@
 // First launch signs you in (Kia sends a one-time code), finds your car and asks what to call it.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "1.8-beta.13"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "1.8-beta.14"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Charge screen: the existing car artwork and charge-limit controls stay prominent while idle. While charging, a compact header puts cost and session details first. Home GPS, prices, low-rate hours and battery logs are nested under Charging settings.",
+  "GPS-matched Home AC sessions use your saved home electricity rates automatically. Running cost estimates now show for home charging too; an entered session rate or receipt total takes priority.",
   "Driving: Get trips now opens its window before waiting for Kia's website. A slow page no longer keeps the window hidden. Opening errors show instructions for importing from Safari.",
   "Home charger GPS: save your home charging location under Charge. Unlabeled AC sessions near it default to Home when Kia sends a recent car location. The radius is adjustable and manual brand choices stay.",
   "Charging sessions: add or change a per-kWh or per-minute rate after charging, for home or commercial chargers. A final receipt shows the difference as Taxes and other fees, or a discount if lower.",
@@ -40,6 +42,8 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Charge: compare idle and active layouts. Check AC/DC limit controls, unsaved limits, Back navigation, two recent sessions and the full history. Fonts, colors and car artwork should match earlier versions.",
+  "Home charging: save your Home location and electricity price under Charging settings. Check a GPS-matched AC session uses the home rate, including low-rate hours, without replacing a manual rate or receipt.",
   "Driving: Get trips → Open Kia should show a window promptly. Try a slow connection, cancel and retry, then import My Trips and compare with Kia's list.",
   "Home GPS: save the location while parked at home, then check a new AC session defaults to Home. Try charging away from home, stale location data and changing the brand manually.",
   "Old charging sessions: add a rate, enter the final total, and check the Taxes and other fees difference. A smaller total should show a discount. Try home and commercial AC too.",
@@ -964,14 +968,14 @@ function stageImage(d, W, H, o) {
     else if (W >= 300) { cw = Math.min(cw, 232); ch = cw / SIDE_ASPECT; cx = o.pills === false ? (W - cw) / 2 : W - cw - 6; cy = H - 12 - ch; }
     else { cx = (W - cw) / 2; cy = topPad + (availH - ch) / 2; }
   }
-  if (chg) {
+  if (chg && !o.summaryOnly) {
     for (let i = 0; i < 4; i++) {
       dc.setFillColor(col(P.cyan, 0.11));
       dc.fillEllipse(R(cx + cw * (0.02 + i * 0.035), cy + ch * (0.86 + i * 0.012), cw * (0.98 - i * 0.07), ch * (0.22 - i * 0.035)));
     }
   }
   if (IS_LIGHT) { dc.setFillColor(new Color("#000000", 0.10)); dc.fillEllipse(R(cx + cw * 0.06, cy + ch * 0.86, cw * 0.88, ch * 0.14)); }
-  const img = sideImg();
+  const img = o.summaryOnly ? null : sideImg();
   if (img) dc.drawImageInRect(img, R(cx, cy, cw, ch));
   if (o.carOnly) return dc.getImage();
   let fixW = 0;
@@ -2322,7 +2326,7 @@ async function tableApp() {
   };
   const carRow = () => { if (multiCars()) setting("Car " + SLOT + ": " + CAR_NAME, "Tap to switch cars", col(P.cyan), switchCar); };
   const carsRow = () => setting("Multiple cars: " + (multiCars() ? "on" : "off"), multiCars() ? "Tap to go back to one car" : "For accounts with more than one Kia", null, setupCars);
-  const goBack = () => { tab = tab === "session" || tab === "charges" ? "charge" : tab === "carcolor" || tab === "calpick" || tab === "setup" || tab === "whatsnew" || tab === "extra" ? "more" : "home"; build(); };
+  const goBack = () => { tab = chargeBackTab(tab, sessionFrom) || (tab === "carcolor" || tab === "calpick" || tab === "setup" || tab === "whatsnew" || tab === "extra" ? "more" : "home"); build(); };
   // Scriptable tables can't keep a row in place while scrolling, so each screen also ends with a Back button.
   const bottomBack = () => {
     const r = new UITableRow(); r.height = 52;
@@ -2352,6 +2356,22 @@ async function tableApp() {
   };
   const heroRows = () => {
     if (tab === "more") return logoRows();
+    const chargeTitles = { chargelimits: "Charge limits", chargesettings: "Charging settings", chargeprices: "Electricity plan & prices", chargelow: "Low-rate hours", batteryeff: "Batteries and efficiency" };
+    if (!d.empty && (chargeTitles[tab] || tab === "charge" && d.charging === "on")) {
+      const bk0 = new UITableRow(); bk0.height = 34;
+      const bk = bk0.addButton("‹ Back"); bk.titleFont = Font.semiboldSystemFont(17); bk.titleColor = col(P.cyan); bk.leftAligned && bk.leftAligned(); bk.onTap = goBack; add(bk0);
+      const nm0 = new UITableRow(); nm0.height = 58;
+      const title = nm0.addText(chargeTitles[tab] || CAR_NAME, "Updated " + ago(d.updated, d.fetchedAt) + (d.offline ? " · offline" : ""));
+      title.titleFont = Font.boldSystemFont(24); title.titleColor = col(P.text); title.subtitleFont = Font.systemFont(12); title.subtitleColor = col(P.dim); add(nm0);
+      if (tab === "charge") {
+        d.eta = hm(calcMins(d)) || "";
+        const hr0 = new UITableRow(); hr0.height = 92;
+        hr0.addImage(stageImage(d, 360, 86, { fs: 8, rs: 13, soc: 54, bare: true, summaryOnly: true })).centerAligned(); add(hr0);
+        const b0 = solidBar(d, 340), br0 = new UITableRow(); br0.height = b0.h + 20;
+        br0.addImage(b0.img).centerAligned(); add(br0);
+      }
+      return;
+    }
     const nm = new UITableRow(); nm.height = 46;
     const inImg = !d.empty, isHome = tab === "home";
     if (inImg) {
@@ -2582,24 +2602,45 @@ async function tableApp() {
     });
     if (endFold()) line();
   };
+  const openChargePage = (name) => { tab = name; build(); };
   const chargeTab = () => {
     homeBtn();
-    const on = d.charging === "on";
-    act("bolt", P.cyan, on, on ? COMMANDS.chargeStop.label : COMMANDS.chargeStart.label, chargeText(d), () => doCmd(on ? "chargeStop" : "chargeStart"));
-    const current = activeCharge(readCharges(), d);
-    if (on && (fastNow(d) || current && current.fast)) {
+    const on = d.charging === "on", current = activeCharge(readCharges(), d);
+    if (on) {
+      const fast = fastNow(d) || current && current.fast, target = limitNow(d);
+      kv(fast ? "Fast charging" : "AC charging", target !== null ? "Target " + target + "%" : "Target not reported");
       if (current) {
         const cost = sessionCost(current, getSet().price);
-        btn(cost === null ? "Enter fast-charger price" : (validChargeAmount(current.paid) ? "Receipt total: " : "Estimated cost so far: ") + money(cost), "From Kia's latest reading. Tap for this session.", col(P.cyan), () => openCharge(current));
+        const home = !current.fast && current.brand === "home" && current.brandSource === "home-gps";
+        const hint = current.pricing ? "Entered session rate. Tap for details." : home ? "Home electricity rate · matched Home GPS · 12% loss allowance" : "From Kia's latest reading. Tap for details.";
+        btn(validChargeAmount(current.paid) ? "Receipt total: " + money(cost) : cost === null ? (home ? "Set home electricity price" : "Enter charging price") : "Estimated cost so far: " + money(cost), hint, col(P.cyan),
+          () => home && cost === null ? openChargePage("chargeprices") : openCharge(current));
+        kv("Estimated energy added", current.kwh.toFixed(1) + " kWh");
+        const power = num(d.power);
+        kv("Reported charging power", power !== null && power >= 0.5 && Number.isFinite(power) ? power.toFixed(1) + " kW" : "Not reported");
         const goal = fastGoalCost(current, d);
         if (goal !== null) kv("Estimate at charge limit", money(goal));
-      } else setting("Fast charging detected", "Refresh to record this session and enter its price", null, refresh);
+      } else setting("Session not recorded yet", "Refresh to record this charge and enter its price", null, refresh);
+      act("bolt", P.cyan, true, COMMANDS.chargeStop.label, chargeText(d), () => doCmd("chargeStop"));
+      if (current) setting("Session details & rate", "Charger, graphs and final receipt", null, () => openCharge(current));
+      setting("Charge limits", "AC " + (num(d.limit) !== null ? d.limit + "%" : "?") + " · DC " + (num(d.limitDc) !== null ? d.limitDc + "%" : "?") + (pendLim && (pendLim.ac !== num(d.limit) || pendLim.dc !== num(d.limitDc)) ? " · unsaved changes" : ""), null, () => openChargePage("chargelimits"));
+    } else {
+      chargeLimitsRows();
+      if (d.plug === "on") act("bolt", P.cyan, false, COMMANDS.chargeStart.label, chargeText(d), () => doCmd("chargeStart"));
+      else kv("Charging", "Plug in to charge");
+      const l1 = level1Mins(d);
+      if (l1 !== null) kv("Level 1 to " + (num(d.limit) !== null ? num(d.limit) : 100) + "%", "about " + (l1 >= 600 ? Math.round(l1 / 60) + " h" : hm(Math.max(5, Math.round(l1 / 5) * 5))));
     }
     btn("Find a charger", "Open Google Maps or PlugShare", col(P.cyan), findCharger);
-    const home = getSet().homeCharger;
-    setting(home ? "Home charger GPS: " + (home.enabled === false ? "Off" : "On") : "Set home charger location", home ? "Defaults nearby AC sessions to Home · " + (home.radius || 100) + " m radius" : "Save a location to label home sessions automatically", null, homeChargerSettings);
-    const l1 = level1Mins(d);
-    if (l1 !== null) kv("Level 1 to " + (num(d.limit) !== null ? num(d.limit) : 100) + "%", "about " + (l1 >= 600 ? Math.round(l1 / 60) + " h" : hm(Math.max(5, Math.round(l1 / 5) * 5))));
+    section("Recent sessions");
+    const all = readCharges().list, recent = chargeHistoryList(all, "newest", "all").filter((c) => !current || chargeKey(c) !== chargeKey(current)).slice(0, 2);
+    if (!recent.length) kv("History", "No completed sessions recorded");
+    recent.forEach(chargeRecordRow);
+    if (all.length) btn("View all sessions", all.length + " recorded. Sort or filter by charger brand.", null, () => openChargePage("charges"));
+    setting("Charging settings", "Home GPS · prices · low-rate hours · battery logs", null, () => openChargePage("chargesettings"));
+  };
+  // The original controls, fonts, colors, notched bars and save action are reused.
+  const chargeLimitsRows = () => {
     section("Charge limits");
     const LSTEPS = [50, 60, 70, 80, 90, 100];
     const curAC = num(d.limit), curDC = num(d.limitDc);
@@ -2637,15 +2678,26 @@ async function tableApp() {
         pendLim = null;
       });
     }
-    lowRate();
-    chargeHistory();
-    batteryUse();
+  };
+  const chargingSettingsTab = () => {
+    const s = getSet(), h = s.homeCharger;
+    setting("Home charger location", h ? (h.enabled === false ? "Off" : "On") + " · " + (h.radius || 100) + " m radius · home rates for matching AC sessions" : "Save a location to label and price Home AC sessions", null, homeChargerSettings);
+    setting("Electricity plan & prices", s.plan ? s.plan.n : s.price > 0 ? centsText(s.price) + " per kWh at home" : "Set your home electricity rate", null, () => openChargePage("chargeprices"));
+    setting("Low-rate hours", s.lowOn ? minClock(s.lowFrom) + " to " + minClock(s.lowTo) : "Off", null, () => openChargePage("chargelow"));
+    setting("Batteries and efficiency", "Battery logs, graphs and estimates", null, () => openChargePage("batteryeff"));
+  };
+  const chargingPricesTab = () => {
+    const s = getSet();
+    setting(s.plan ? "Plan: " + s.plan.n : "Find my plan", s.plan ? s.plan.u + ". Prices from " + s.plan.d + ". Tap to change" : "Choose a power company or enter your rates below", null, findPlan);
+    priceRow("price", s.lowOn ? "Regular price" : "Electricity price", "For Home AC sessions. Adds 12% for charging losses.");
+    if (s.lowOn) priceRow("lowPrice", "Low-rate price", "Used during your configured low-rate hours");
+    setting("Low-rate hours", s.lowOn ? minClock(s.lowFrom) + " to " + minClock(s.lowTo) : "Off", null, () => openChargePage("chargelow"));
   };
   // Time to reach the home limit, and whether that fits in one low-rate period.
-  const lowRate = () => {
+  const lowRate = (openFirst) => {
     const s = getSet(), hrs = minClock(s.lowFrom) + " to " + minClock(s.lowTo), now = inLow(new Date(), s);
     const put = (o, msg) => { const x = getSet(); Object.assign(x, o); putSet(x); setStatus(msg); };
-    foldSection("Low-rate hours", !s.lowOn ? "For plans with cheaper hours. Off." : hrs + (now ? " · low rate now" : ""), s.lowOn && now ? col(P.green) : null);
+    foldSection("Low-rate hours", !s.lowOn ? "For plans with cheaper hours. Off." : hrs + (now ? " · low rate now" : ""), s.lowOn && now ? col(P.green) : null, openFirst);
     setting("Low-rate hours: " + (s.lowOn ? "On" : "Off"), "Warns before charging at the regular rate, and prices your charging history", s.lowOn ? col(P.green) : null, () => put({ lowOn: !s.lowOn }, "✓ Low-rate hours: " + (s.lowOn ? "off" : "on")));
     setting(s.plan ? "Plan: " + s.plan.n : "Find my plan", s.plan ? s.plan.u + ". Prices from " + s.plan.d + ". Tap to change" : "Fills in the hours and prices for many US power companies", null, findPlan);
     if (s.lowOn) {
@@ -2708,9 +2760,9 @@ async function tableApp() {
   };
   const centsText = (n) => String(Math.round(n * 10000) / 100) + "¢";
   let useDays = 7;
-  const batteryUse = () => {
+  const batteryUse = (openFirst) => {
     const e = eff(), pack = packKwh();
-    foldSection("Batteries and efficiency", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > carInfo().leaf ? col(P.green) : null);
+    foldSection("Batteries and efficiency", e ? "About " + e.eff.toFixed(1) + " mi/kWh over the last " + Math.round(e.miles) + " miles" : "Efficiency shows after about 30 miles of driving", e && e.eff > carInfo().leaf ? col(P.green) : null, openFirst);
     if (!folded) {
       const list = readBattery(), now = Date.now(), from = now - useDays * 86400000, u = battUse(list, pack, from, Infinity);
       const t = tripTotals(readTrips(), from, 8.64e15);
@@ -2749,8 +2801,8 @@ async function tableApp() {
     }
     lined = !endFold();
   };
-  let selectedCharge = null, chargeSort = "newest", chargeFilter = "all";
-  const openCharge = (c) => { selectedCharge = chargeKey(c); tab = "session"; build(); };
+  let selectedCharge = null, chargeSort = "newest", chargeFilter = "all", sessionFrom = "charge";
+  const openCharge = (c) => { sessionFrom = typeof tab === "string" && tab === "charges" ? "charges" : "charge"; selectedCharge = chargeKey(c); tab = "session"; build(); };
   const updateCharge = (key, changes) => {
     const log = readCharges(), c = log.list.find((x) => chargeKey(x) === key);
     if (!c) { setStatus("This session is no longer in the history."); return false; }
@@ -2847,6 +2899,8 @@ async function tableApp() {
   const allChargesTab = () => {
     const all = readCharges().list, list = chargeHistoryList(all, chargeSort, chargeFilter);
     section("All charging sessions", list.length + " of " + all.length + " sessions. Tap one for details.");
+    kv("This month", monthText(all, 0, getSet().price, new Date()));
+    kv("Last month", monthText(all, 1, getSet().price, new Date()));
     setting("Sort: " + (chargeSort === "brand" ? "Charger brand (A–Z)" : chargeSort === "oldest" ? "Oldest first" : "Newest first"), "Tap to change", col(P.cyan), guard(async () => {
       const i = await choose("Sort charging history", "Within a brand, newest sessions appear first.", ["Newest first", "Oldest first", "Charger brand (A–Z)"]);
       if (i >= 0) { chargeSort = ["newest", "oldest", "brand"][i]; build(); }
@@ -2858,6 +2912,7 @@ async function tableApp() {
     }));
     if (!list.length) kv("History", all.length ? "No matching sessions" : "None recorded");
     list.forEach(chargeRecordRow);
+    chargeHistoryTools();
   };
   const homeChargerSettings = guard(async () => {
     const car = SLOT, home = getSet().homeCharger;
@@ -2905,20 +2960,13 @@ async function tableApp() {
     }
     if (car === SLOT) Safari.open(chargerSearchUrl(service === 0 ? "google" : "plugshare", lat, lon));
   });
-  const chargeHistory = () => {
-    const list = readCharges().list, now = new Date(), price = num(getSet().price) || 0;
-    foldSection("Charging history", "This month: " + monthText(list, 0, price, now).replace(/^[AN]/, (c) => c.toLowerCase()));
-    kv("This month", monthText(list, 0, price, now));
-    kv("Last month", monthText(list, 1, price, now));
-    list.slice(-5).reverse().forEach(chargeRecordRow);
-    if (list.length) btn("All charging sessions", list.length + " recorded. Sort or filter by charger brand.", null, () => { tab = "charges"; build(); });
-    priceRow("price", getSet().lowOn ? "Regular price" : "Electricity price", "For the cost at home. Adds 12% for charging losses.");
+  const chargeHistoryTools = () => {
+    const list = readCharges().list;
     setting("How this works", "What it counts and what it can miss", null, () => note("Charging history", "The app records battery changes when it or a widget reads Kia's data. These are estimates, not a meter. Charging between missed readings may be incomplete.\n\nTap a session for details. Fast charges use the price you enter for that session; they never use your home rate. A receipt total replaces its estimate. Monthly costs include priced sessions and flag unpriced ones. Older home records use current settings; new home records save their prices. With low-rate hours on, energy counts as low rate if it could have fit in those hours. Nothing in this history leaves this iPhone."));
     if (list.length) setting("Clear history", "Deletes the recorded charges from this iPhone", col(P.red), async () => {
       if (!(await confirm("Clear charging history?", "This cannot be undone.", "Clear", true))) return;
       writeCharges({ last: readCharges().last, list: [] }); setStatus("✓ Charging history cleared");
     });
-    endFold();
   };
   const savePresets = (list, msg) => { const s = getSet(); s.presets = list; putSet(s); setStatus(msg); };
   const newPreset = async () => {
@@ -3478,7 +3526,7 @@ async function tableApp() {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
     // A new screen starts with its sections closed. The calendar and color lists and the setup guide belong to More, so its open section stays open.
-    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew" || t === "extra" || t === "trips" || t === "session" || t === "charges";
+    const picker = (t) => t === "calpick" || t === "carcolor" || t === "setup" || t === "whatsnew" || t === "extra" || t === "trips" || t === "session" || t === "charges" || ["chargelimits", "chargesettings", "chargeprices", "chargelow", "batteryeff"].indexOf(t) >= 0;
     if (moved && !picker(shownTab) && !picker(tab)) Object.keys(openSecs).forEach((k) => { delete openSecs[k]; });
     shownTab = tab;
     folded = false; lined = false;
@@ -3491,9 +3539,9 @@ async function tableApp() {
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
   }
   function buildRest() {
-    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "trips") tripsTab(); else if (tab === "session") chargeSessionTab(); else if (tab === "charges") allChargesTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
+    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "chargelimits") chargeLimitsRows(); else if (tab === "chargesettings") chargingSettingsTab(); else if (tab === "chargeprices") chargingPricesTab(); else if (tab === "chargelow") lowRate(true); else if (tab === "batteryeff") batteryUse(true); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "trips") tripsTab(); else if (tab === "session") chargeSessionTab(); else if (tab === "charges") allChargesTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
     else if (tab === "whatsnew") whatsNewTab(); else { carRow(); moreTab(); }
-    if (!d.empty && ["home", "charge", "pre", "lock", "sched", "session"].indexOf(tab) >= 0) refreshRow(); // More has its own
+    if (!d.empty && ["home", "charge", "chargelimits", "pre", "lock", "sched", "session"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
     const f = new UITableRow(); f.height = 600; add(f);
     table.reload();
@@ -3624,6 +3672,12 @@ const tripCount = (t) => (t.n ? " · " + t.n + (t.n === 1 ? " trip" : " trips") 
 const tripLine = (t) => (t.n ? Math.round(t.mi) + " mi · " + t.n + (t.n === 1 ? " trip" : " trips") + (t.wh ? " · " + (t.mi / (t.wh / 1000)).toFixed(1) + " mi/kWh" : "") : "No trips imported");
 
 // ---------- Charging history ----------
+function chargeBackTab(tab, sessionFrom) {
+  if (tab === "session") return sessionFrom === "charges" ? "charges" : "charge";
+  if (["charges", "chargelimits", "chargesettings"].indexOf(tab) >= 0) return "charge";
+  if (["chargeprices", "chargelow", "batteryeff"].indexOf(tab) >= 0) return "chargesettings";
+  return null;
+}
 // Estimated from the battery level each time the app or a widget reads Kia's data. Kept in a file on this iPhone, never sent anywhere.
 let CHARGE_LOG = "niro_charges.json";
 const CHARGE_LOSS = 1.12; // the outlet supplies about 12% more than reaches the battery
@@ -3682,6 +3736,11 @@ function addReading(log, d, s) {
     if (c.fast && c.brandSource === "home-gps") { delete c.brand; delete c.brandSource; }
     if (!c.brand && c.brandSource !== "manual" && charging && !c.fast && chargeAtHome(d, s, t)) {
       c.brand = "home"; c.brandSource = "home-gps";
+    }
+    // A rate configured after this Home session started can be saved on its next
+    // fresh GPS-matched reading. Existing snapshots and manual prices stay intact.
+    if (charging && !c.fast && c.brand === "home" && c.brandSource === "home-gps" && chargeAtHome(d, s, t) && !validChargeAmount(c.homeRate) && s.price > 0) {
+      c.homeRate = s.price; c.lowRate = s.lowOn ? s.lowPrice || s.price : s.price;
     }
     if (!Array.isArray(c.samples)) c.samples = [];
     // Save actual Kia observations, never a power estimate from battery gain. Zero power often means not reported.
