@@ -121,7 +121,7 @@ const PleosReadOnly = (() => {
         if(!object(v)||typeof v.vin!=='string'||!/^[A-Z0-9]{17}$/.test(v.vin)||seen.has(v.vin))continue;
         seen.add(v.vin);
         const label=typeof v.nickname==='string'&&v.nickname.trim()?v.nickname:typeof v.sellname==='string'?v.sellname:'Kia';
-        vehicles.push({vin:v.vin,label:label.slice(0,100),type:typeof v.type==='string'?v.type:'UNKNOWN'});
+        vehicles.push({vin:v.vin,label:label.slice(0,100),model:typeof v.sellname==='string'?v.sellname.slice(0,100):'',type:typeof v.type==='string'?v.type:'UNKNOWN'});
       }
       this.vehicles=vehicles;
       if(this.selected&&!vehicles.some(v=>v.vin===this.selected))this.selected=null;
