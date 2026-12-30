@@ -1,7 +1,7 @@
 // Separate UK/EU tester: does not use or change Niro Direct's account/history.
 const PLEOS_TEST_KEY='niro-direct.pleos-kia-europe.tester.v1';
 async function pleosTransport(input){
-  const r=new Request(input.url);r.method=input.method;r.headers=input.headers;r.timeoutInterval=30;r.onRedirect=()=>null;
+  const r=new Request(input.url);r.method=input.method;r.headers=input.headers;r.timeoutInterval=typeof input.timeoutSeconds==='number'&&Number.isFinite(input.timeoutSeconds)?Math.max(1,Math.min(30,input.timeoutSeconds)):30;r.onRedirect=()=>null;
   if(input.body!==undefined)r.body=JSON.stringify(input.body);
   const text=await r.loadString();let body;try{body=JSON.parse(text);}catch(_){body=null;}
   return {status:r.response.statusCode,body};
@@ -44,7 +44,7 @@ async function pleosMain(options={}){
   let startConnect=options.startConnect===true;
   while(true){
     const a=new Alert();a.title=options.embedded?'Niro Direct · UK/Europe (read-only test)':'Niro Direct UK/EU Test 0.1.0';
-    a.message='Official Pleos owner-key API · read-only. Status is the latest data Kia supplied, not a request to wake the car. No controls, costs or history imports. Manual refresh only.';
+    a.message=options.dashboard?'Official Pleos owner-key API · read-only. Connect to open the dashboard. Driving tests trip-summary imports; More has optional live-data widgets. Vehicle controls remain unavailable.':'Official Pleos owner-key API · read-only. Status is the latest data Kia supplied, not a request to wake the car. No controls, costs or history imports. Manual refresh only.';
     a.addAction(saved?'Connect with saved Pleos key':'Connect with Pleos key');
     a.addAction('Use a different Pleos key');a.addAction('Select vehicle');a.addAction('Refresh status');
     a.addAction('View last result');a.addAction('Show last reported location');a.addAction('Copy redacted test summary');
@@ -68,7 +68,7 @@ async function pleosMain(options={}){
         // Retain the same saved key across a temporary connection failure.
         const sameSaved=choice===0&&credentials===saved;
         client.clear();last=null;
-        if(!sameSaved){saved=null;if(Keychain.contains(PLEOS_TEST_KEY))Keychain.remove(PLEOS_TEST_KEY);}
+        if(!sameSaved){saved=null;if(typeof pleosForgetWidgets==='function')pleosForgetWidgets();if(Keychain.contains(PLEOS_TEST_KEY))Keychain.remove(PLEOS_TEST_KEY);}
         const vehicles=await client.connect(credentials.clientId,credentials.clientSecret);
         if(remember){Keychain.set(PLEOS_TEST_KEY,JSON.stringify(credentials));saved=credentials;}
         if(!vehicles.length){await pleosNote('No vehicles returned','Confirm the vehicle was linked to the Kia account when this Pleos key was issued. A later-added vehicle can require reissuing the key.');continue;}
@@ -107,6 +107,7 @@ async function pleosMain(options={}){
         help.addAction('Open official instructions');help.addCancelAction('Close');
         if(await help.presentAlert()===0)Safari.open('https://document.pleos.ai/en/api-reference/vehicle-data-api/getting-started/for-private-users/request-my-vehicle-api-key');
       }else if(choice===9){
+        if(typeof pleosForgetWidgets==='function')pleosForgetWidgets();
         client.clear();last=null;saved=null;if(Keychain.contains(PLEOS_TEST_KEY))Keychain.remove(PLEOS_TEST_KEY);
         await pleosNote('Forgot tester credentials','Local tester credentials removed. To revoke the key itself, use Pleos. Niro Direct settings and history are unchanged.');
       }else if(choice===10&&options.allowRegionSwitch){

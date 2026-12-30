@@ -11,6 +11,7 @@ function setup({stored={},choices=[],results=[],credentials=false,config={runsIn
   Script:{setShortcutOutput:x=>calls.push(x),setWidget:x=>calls.push(x)},
   ListWidget:class{addText(){return {};}addSpacer(){}},col:x=>x,P:{bg1:'bg',text:'text',dim:'dim'},Font:{semiboldSystemFont(){},systemFont(){}},URLScheme:{forRunningScript:()=> 'scriptable:///run'},
   replaceOld:async()=>false,tableApp:async()=>calls.push('app')});
+ c.pleosLiveWidget=async()=>({url:'scriptable:///run'});
  vm.runInContext(routing,c);return {c,map,calls,prompts};
 }
 test('fresh setup offers existing connection, UK/EU test, or cancellation',async()=>{

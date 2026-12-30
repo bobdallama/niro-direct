@@ -2,9 +2,13 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 2.0 beta 3**, with the UK/Europe read-only dashboard. The regular version is **1.8.1**. Existing account behavior and stable code are unchanged.
+**The newest beta is 2.0 beta 4**, with optional UK/Europe live-data widgets and trip-summary imports. The regular version is **1.8.1**. Stable code is unchanged.
 
-## UK/Europe initial setup test (2.0 beta 1)
+## UK/Europe widgets and trip imports (beta 4)
+
+**More → Live widgets** enables optional background battery/range reads using a remembered Pleos key and an isolated cache. Widgets show vehicle-source times; iOS controls refresh scheduling. **Driving → Get trips** tests the official seven-day operation-data API with summaries stored separately by owner and vehicle. Sampled odometer change is not guaranteed full-trip distance. These features still need device validation; vehicle controls require separate approved access. See [the capability handoff](../docs/uk-eu-capabilities.md) and linked issues #13, #15 and #16.
+
+## UK/Europe initial setup test (introduced in 2.0 beta 1)
 
 Fresh installs can choose the existing Kia sign-in or the UK/Europe read-only Pleos test. Working sign-ins keep their current setup. Existing users can change connections under **More → Kia account → Account region / connection**, then close the table with X. The test accepts an owner Client ID/Secret, allows manual status reads, and preserves existing credentials, settings and history. It does not enable vehicle controls, widgets with live data, trip imports or charging-session imports for UK/Europe. Existing artwork, fonts, colors and charge-limit controls are unchanged.
 
@@ -118,6 +122,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **2.0-beta.4**: UK/Europe: opt-in background status widgets with cache isolation and source timestamps; Driving imports up to seven UTC calendar days of reported Pleos trip summaries. Imports are separate by owner and vehicle; sampled odometer change is not guaranteed full-trip distance. No energy or efficiency is invented. Vehicle commands remain unavailable pending approved control API access. Tracks issues #13, #15 and #16.
 - **2.0-beta.3**: UK/Europe dashboard: after owner-key sign-in, show Home, Charge, Climate and vehicle-status pages with battery, range, reported AC/DC targets, charging state, odometer, doors, temperatures and per-section source times. Unknown and unavailable values stay explicit. One initial read, then manual refresh only. More has connection tools, units, redacted diagnostics and update checking. No vehicle commands, wake, imported sessions or live widgets.
 - **2.0-beta.2**: Move Batteries and efficiency directly onto the main Charge screen, above Charging settings, while idle or charging. It opens the existing battery logs, graphs and export screen; Back returns to Charge. Home GPS, electricity prices and low-rate hours remain under Charging settings. Keeps the UK/Europe read-only setup test.
 - **2.0-beta.1**: First beta of 2.0, renumbered from the 1.8 beta 15 setup candidate. Adds the UK/Europe Pleos read-only test to initial setup, plus connection switching under More, Kia account. Existing sign-ins, settings and history stay. Widgets, Shortcuts, refresh links and trip imports cannot use the existing Kia connection while UK/Europe is selected. Manual status reads only; live eligible owner-account testing is still needed.
