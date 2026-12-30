@@ -1,6 +1,6 @@
 # UK/Europe setup — 2.0-beta.3
 
-For the **beta 4 test candidate**, optional live-data widgets and Pleos trip-summary imports are described in [the capability handoff](uk-eu-capabilities.md). The dashboard/connection instructions below describe their beta 3 foundation. Controls remain unavailable.
+For the **beta 4**, optional live-data widgets and Pleos trip-summary imports are described in [the capability handoff](uk-eu-capabilities.md). The dashboard/connection instructions below describe their beta 3 foundation. Controls remain unavailable.
 
 This beta incorporates the official Pleos read-only test into Niro Direct. It runs on the 2.0 beta channel and is not a full European dashboard. Existing car artwork, fonts, colors, charging controls and session history remain as in beta 14 for the existing connection.
 

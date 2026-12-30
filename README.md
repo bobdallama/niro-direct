@@ -6,7 +6,7 @@ An iPhone app and widgets that run in [Scriptable](https://apps.apple.com/us/app
 
 **For the Niro EV only.** Please don't use this with the hybrid or plug-in hybrid. It hasn't been tested with them, and starting climate could run the gas engine, which is dangerous in a closed garage.
 
-**Current stable release: 1.8.1**. **Current beta: 2.0 beta 3**, with the UK/Europe read-only dashboard. Both move Batteries and efficiency directly onto the Charge screen. Existing sign-ins, settings and charging history stay when updating.
+**Current stable release: 1.8.1**. **Current beta: 2.0 beta 4**, with the UK/Europe dashboard, optional live-data widgets and trip-summary imports. Both move Batteries and efficiency directly onto the Charge screen. Existing sign-ins, settings and charging history stay when updating.
 
 **New here?** Read the [new user guide](GUIDE.md), with pictures. The guide covers stable 1.8.1; older preview images may show the previous menu arrangement.
 
@@ -42,7 +42,7 @@ For version 1.2 and older, or if that fails, repeat steps 2 and 3 above. That re
 Your Kia login and settings are kept in the iPhone's Keychain, not in the script, so they stay.
 
 ## Beta versions
-New features are tried out in betas first. They get less testing, so something may not work. To get **2.0 beta 3**, open **More** and turn on **Beta updates**, then install the offered update. Turn it off there to go back to stable **1.8.1**. Version 1.3 and older do not have this setting, so install the current stable release first. Notes for each beta are in the [beta folder](beta).
+New features are tried out in betas first. They get less testing, so something may not work. To get **2.0 beta 4**, open **More** and turn on **Beta updates**, then install the offered update. Turn it off there to go back to stable **1.8.1**. Version 1.3 and older do not have this setting, so install the current stable release first. Notes for each beta are in the [beta folder](beta).
 
 The 2.0 beta adds the official Pleos UK/Europe read-only test to initial setup, using an eligible owner's Client ID and Client Secret. Working existing sign-ins skip the new picker. This test has manual status reads only; vehicle controls, live widgets, trip imports and charging-session imports are unavailable for that connection. See the [UK/Europe setup guide](docs/uk-eu-initial-setup.md).
 

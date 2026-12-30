@@ -1,8 +1,8 @@
-# UK/EU capabilities handoff — beta 4 test candidate
+# UK/EU capabilities handoff — beta 4
 
 Reviewed December 29, 2026. Tracks [controls #13](https://github.com/bobdallama/niro-direct/issues/13), [widgets #15](https://github.com/bobdallama/niro-direct/issues/15), and [trip imports #16](https://github.com/bobdallama/niro-direct/issues/16).
 
-The UK tester confirmed discovery and source readings matching Kia for their vehicle/account. Widgets and historical-trip access are new tests; neither has been verified on that device. Stable 1.8.1 is unchanged. The public beta remains 2.0-beta.3 until this candidate is approved for publication.
+The UK tester confirmed discovery and source readings matching Kia for their vehicle/account. Widgets and historical-trip access are new tests; neither has been verified on that device. Stable 1.8.1 is unchanged. Published in 2.0-beta.4; the remaining owner/device checks stay open in the linked issues.
 
 ## Vehicle controls: access blocker
 
