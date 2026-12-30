@@ -6,9 +6,10 @@
 // First launch offers existing Kia sign-in or the UK/Europe Pleos read-only test.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "2.0-beta.4"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "2.0-beta.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Performance: returning Kia accounts can open from owner/vehicle-validated saved data while status refreshes. Header/chart images and per-render settings/history reads are reused. Status updates are coalesced. The existing artwork, fonts, colors, charge-limit controls and layout stay the same.",
   "UK/Europe test: opt-in live-data widgets use a remembered owner key, cached status and source timestamps. Driving can import seven UTC days of Pleos trip summaries, stored separately by owner and vehicle. Controls still require separate approved API access.",
   "UK/Europe: the Pleos owner-key connection now opens Home, Charge, Climate and vehicle-status pages in the app. Reported readings have individual source timestamps. Limits and climate are read-only; unavailable values stay unknown. More has connection tools, units and update checking.",
   "Batteries and efficiency is now directly on the Charge screen, above Charging settings, while idle or charging. Tap it for the existing logs, graphs and export screen. Back returns to Charge.",
@@ -47,6 +48,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "Performance: after one successful status read, close and reopen on a slow connection. Confirm saved data appears with its source time, Refresh completes, actions wait for that first refresh, and account/car switches never reuse another car’s cached data. Compare fonts, colors, limits, navigation and graphs with beta 4.",
   "Setup: select UK/Europe, connect using a Pleos owner key, select a vehicle and refresh. Try Cancel and Change account region. Existing account data must stay intact, and UK/EU mode must never send legacy widget or Shortcut commands.",
   "Session graphs: check reported dots and solid lines, calculated energy's hollow dots and dotted lines, long blank gaps and the help popup. Energy needs a saved battery size; power is never reconstructed.",
   "Charge: compare idle and active layouts. Check AC/DC limit controls, unsaved limits, Back navigation, two recent sessions and the full history. Fonts, colors and car artwork should match earlier versions.",
@@ -177,6 +179,59 @@ function themePref() {
   try { const t = Keychain.contains(KEY_THEME) ? Keychain.get(KEY_THEME) : "auto"; return t === "light" || t === "dark" ? t : "auto"; } catch (e) { return "auto"; }
 }
 
+// ---------- UI performance helpers ----------
+// Performance helpers change work scheduling, not the screen's drawing code.
+const NiroUI=(()=>{
+  let current=null;
+  function frame(draw){
+    if(current)return draw();
+    current=new Map();try{return draw();}finally{current=null;}
+  }
+  function read(key,load){
+    if(!current)return load();
+    if(!current.has(key))current.set(key,load());
+    return current.get(key);
+  }
+  function invalidate(key){if(current)current.delete(key);}
+  function images(drawers,context=()=>'',limit=6){
+    const cache=new Map();
+    return {get(name,args){
+      // Keep graph pixels from the first drawing within a minute when samples
+      // are identical; a new sample or minute always changes the key.
+      const keyArgs=name==='percentChart'?[args[0],Math.floor(args[1]/60000),Math.floor(args[2]/60000),args[3]]:args;
+      const key=JSON.stringify([context(),name,keyArgs]);
+      if(cache.has(key)){const image=cache.get(key);cache.delete(key);cache.set(key,image);return image;}
+      const image=drawers[name](...args);cache.set(key,image);
+      while(cache.size>limit)cache.delete(cache.keys().next().value);
+      return image;
+    },clear(){cache.clear();}};
+  }
+  function scheduler(draw,schedule){
+    let queued=false,generation=0,closed=false;
+    const cancel=()=>{queued=false;generation++;};
+    return {request(){
+      if(closed||queued)return;queued=true;const mine=++generation;
+      schedule(()=>{if(closed||!queued||mine!==generation)return;queued=false;draw();});
+    },cancel,close(){closed=true;cancel();}};
+  }
+  function cachedStatus(data,owner,vehicle){
+    if(!owner||!vehicle||!data||data.empty||data.cacheScope?.owner!==owner||data.cacheScope?.vehicle!==vehicle||!Number.isFinite(Date.parse(data.updated)))return null;
+    return Object.assign({},data,{offline:false,fromCache:true});
+  }
+  return {frame,read,invalidate,images,scheduler,cachedStatus};
+})();
+function appCachedStatus(){
+  const data=NiroUI.cachedStatus(savedStatus(),String(kget(KK.user)).toLowerCase(),kget(KK.vin));
+  if(data)data.auto=localAuto();return data;
+}
+function appImageCache(){
+  return NiroUI.images({stageImage,solidBar,percentChart,sessionChart},()=>NiroUI.read('drawing-context',()=>[
+    String(kget(KK.user)).toLowerCase(),kget(KK.vin),SLOT,carModelId(),carColorId(),packKwh(),NAME,IS_LIGHT,P
+  ]));
+}
+
+// ---------- End UI performance helpers ----------
+
 // ---------- Settings kept on this iPhone ----------
 const KEY_SET = "niro_settings";
 const DEFAULTS = {
@@ -186,15 +241,17 @@ const DEFAULTS = {
   price: 0, lowOn: false, lowFrom: 1380, lowTo: 420, lowPrice: 0, chargeNote: "off", carModel: "2019" // dollars per kWh; low-rate hours in minutes after midnight
 };
 function getSet() {
+  return NiroUI.read('settings:' + KEY_SET, () => {
   try { if (Keychain.contains(KEY_SET)) return planRates(Object.assign({}, DEFAULTS, JSON.parse(Keychain.get(KEY_SET))), new Date()); } catch (e) {}
   return Object.assign({}, DEFAULTS);
+  });
 }
 // Fills in the hours and prices of a chosen electricity plan for the month of t, since many plans change by season.
 function planRates(s, t) {
   const p = s.plan, r = p && p.v && p.v[Number(p.m[t.getMonth()])];
   return r ? Object.assign({}, s, { lowFrom: r[0] * 60, lowTo: r[1] * 60, lowPrice: r[2] / 100, price: r[3] / 100 }) : s;
 }
-function putSet(o) { try { Keychain.set(KEY_SET, JSON.stringify(o)); } catch (e) {} }
+function putSet(o) { try { Keychain.set(KEY_SET, JSON.stringify(o)); } catch (e) {} NiroUI.invalidate('settings:' + KEY_SET); NiroUI.invalidate('drawing-context'); }
 // Temperatures are saved and sent to Kia in °F. These only change what is shown and typed.
 const isC = () => getSet().units === "C";
 const tempUnit = () => (isC() ? "°C" : "°F");
@@ -1870,17 +1927,24 @@ function savedStatus() {
 async function loadDirect() {
   const fm = FileManager.local();
   const cp = fm.joinPath(fm.documentsDirectory(), KIA_CACHE);
+  const scope = { owner: String(kget(KK.user)).toLowerCase(), vehicle: kget(KK.vin) }, slot = SLOT;
   try {
     const data = await kiaStatus();
+    if (scope.owner !== String(kget(KK.user)).toLowerCase() || slot !== SLOT) throw new Error("The account or car changed while refreshing.");
     data.auto = localAuto();
+    // A renewed Kia vehicle key gets stamped on the next matching read.
+    if (scope.vehicle === kget(KK.vin)) data.cacheScope = scope;
     fm.writeString(cp, JSON.stringify(data));
     logCharge(data);
     logBattery(data);
     await chargeNotice(data);
     return data;
   } catch (err) {
+    if (scope.owner !== String(kget(KK.user)).toLowerCase() || slot !== SLOT) return { empty: true, offline: true, error: String(err.message || err) };
     if (fm.fileExists(cp)) {
       const data = JSON.parse(fm.readString(cp));
+      const belongs = data.cacheScope ? data.cacheScope.owner === scope.owner && data.cacheScope.vehicle === kget(KK.vin) : kget(KEY_OWNER) === scope.owner && !!scope.vehicle;
+      if (!belongs) return { empty: true, offline: true, error: String(err.message || err) };
       data.auto = localAuto();
       data.offline = true; data.error = String(err.message || err);
       return data;
@@ -2093,18 +2157,26 @@ async function tableApp() {
     kset(KEY_NAME, (r && r[0]) || kget(KK.vname) || "My Niro");
     CAR_NAME = kcGet(KEY_NAME);
   }
-  let d = await loadDirect();
-  let tab = START_TAB || (firstRun && !d.empty ? "setup" : "home"), status = "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, busy = false, cals = null, calsErr = "";
+  const startupSaved = appCachedStatus();
+  let d = startupSaved || await loadDirect();
+  let startupPending = !!startupSaved, appClosed = false;
+  let tab = START_TAB || (firstRun && !d.empty ? "setup" : "home"), status = startupSaved ? "Showing saved data · refreshing…" : "", pendingTemp = null, pendLim = null, events = null, eventsErr = "", eventsBusy = false, busy = !!startupSaved, cals = null, calsErr = "";
   const table = new UITable();
   table.showSeparators = false;
   const sleep = (ms) => new Promise((r) => Timer.schedule(ms, false, r));
   const TBG = IS_LIGHT ? "#f2f2f7" : "#1c1c1e";
+  const drawingCache = appImageCache();
+  const stageImage = (...args) => drawingCache.get('stageImage', args);
+  const solidBar = (...args) => drawingCache.get('solidBar', args);
+  const percentChart = (...args) => drawingCache.get('percentChart', args);
+  const sessionChart = (...args) => drawingCache.get('sessionChart', args);
+  const redraw = NiroUI.scheduler(build, (fn) => Timer.schedule(16, false, fn));
   const bg = (row) => { row.backgroundColor = col(TBG); return row; };
   let folded = false; // while true, new rows are left out (closed sections)
   let lined = false; // true when a screen ends with a closed section, which already has a line under it
   const openSecs = {}; // sections opened or closed by hand on this screen
   const add = (row) => { row.dismissOnSelect = false; if (!folded) table.addRow(bg(row)); return row; };
-  const setStatus = (m) => { status = m; build(); };
+  const setStatus = (m) => { status = m; redraw.request(); };
   toastRef = (m) => setStatus(m);
 
   // Reads the data Kia already has. Never wakes the car.
@@ -2112,6 +2184,8 @@ async function tableApp() {
     const same = pendLim && pendLim.ac === num(d.limit) && pendLim.dc === num(d.limitDc);
     busy = true; setStatus("Getting Kia's latest data…");
     d = await loadDirect();
+    if (appClosed) return;
+    if (!d.offline && !d.empty) startupPending = false;
     busy = false; status = ""; events = null; eventsErr = ""; effKey = "";
     if (same) pendLim = null; // keep limits picked but not saved yet
     build();
@@ -2211,7 +2285,7 @@ async function tableApp() {
     } catch (e) { await fail(e); }
   };
   let working = 0; // a command from tap to finish
-  const guard = (fn) => async (...x) => { working++; try { return await fn(...x); } finally { working--; } };
+  const guard = (fn) => async (...x) => { if (startupPending) { await note("Refresh needed", "Wait for the saved status to refresh successfully before sending an action. You can retry Refresh if Kia could not be reached."); return; } working++; try { return await fn(...x); } finally { working--; } };
   const doCmd = guard(doCmdRun), startClimate = guard(startClimateRun), doKia = guard(doKiaRun), runKia = guard(runKiaRun);
   const askText = async (title, msg, fields) => {
     const a = new Alert();
@@ -3242,7 +3316,7 @@ async function tableApp() {
   let carMissing = false;
   const fetchCar = async () => {
     if (DOWNLOADED.indexOf(carModelId()) === -1 || savedCar(carColorId())) return;
-    try { await getCar(carColorId()); sideCache = null; carMissing = false; } catch (e) { carMissing = true; }
+    try { await getCar(carColorId()); sideCache = null; drawingCache.clear(); carMissing = false; } catch (e) { carMissing = true; }
     build();
   };
   // color is only saved when it was picked, so changing the model keeps it.
@@ -3253,6 +3327,7 @@ async function tableApp() {
       const s = getSet(); s["carModel" + SX] = model; putSet(s);
       if (picked) Keychain.set(KEY_CARCOLOR, picked);
       sideCache = null; carMissing = false; setStatus(done);
+      drawingCache.clear();
     } catch (e) { setStatus(""); await fail(e); }
   };
   const pickCar = guard(pickCarRun);
@@ -3411,6 +3486,7 @@ async function tableApp() {
         if (await queueRegionalSwitch()) await note("Connection selected", "Close this screen with X to finish switching. Your existing account, settings and history stay saved.");
       });
       setting("Sign in to Kia", "Email, password and one-time code", null, async () => {
+        if (!(await idle())) return;
         const keys = [KK.user, KK.pass, KK.rm, KK.sid], old = keys.map(kget);
         if (!(await kiaSetupCreds())) return;
         const owner = kget(KEY_OWNER) || String(old[0]).toLowerCase();
@@ -3432,6 +3508,7 @@ async function tableApp() {
         await note("Connection check", L.join("\n"));
       });
       setting("Sign out of Kia", "Removes the saved email, password and tokens from this iPhone", col(P.red), async () => {
+        if (!(await idle())) return;
         if (!(await confirm("Sign out?", "This deletes your Kia login and, for every car, the saved data, charging history, battery log and imported trips from this iPhone.", "Sign out", true))) return;
         [KK.user, KK.pass, KK.rm, KK.sid, KK.vin, KK.vname, KK.dev, KK.cuuid].forEach(kdel);
         wipeCarData();
@@ -3542,6 +3619,9 @@ async function tableApp() {
   // iOS go back to the top. The rest is added right after. Staying on the same screen keeps its position.
   let shownTab = null, topping = false, stale = false;
   function build() {
+    if (appClosed) return;
+    redraw.cancel();
+    return NiroUI.frame(() => {
     if (topping) { stale = true; return; } // drawn when the new screen fills in
     const moved = shownTab !== null && shownTab !== tab;
     // A new screen starts with its sections closed. The calendar and color lists and the setup guide belong to More, so its open section stays open.
@@ -3556,14 +3636,18 @@ async function tableApp() {
     topping = true; stale = false;
     table.reload();
     sleep(60).then(() => { topping = false; if (stale) { shownTab = tab; build(); } else buildRest(); });
+    });
   }
   function buildRest() {
+    if (appClosed) return;
+    return NiroUI.frame(() => {
     if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "chargelimits") chargeLimitsRows(); else if (tab === "chargesettings") chargingSettingsTab(); else if (tab === "chargeprices") chargingPricesTab(); else if (tab === "chargelow") lowRate(true); else if (tab === "batteryeff") batteryUse(true); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "trips") tripsTab(); else if (tab === "session") chargeSessionTab(); else if (tab === "chargegraphs") chargeGraphsTab(); else if (tab === "charges") allChargesTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
     else if (tab === "whatsnew") whatsNewTab(); else { carRow(); moreTab(); }
     if (!d.empty && ["home", "charge", "chargelimits", "pre", "lock", "sched", "session", "chargegraphs"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
     const f = new UITableRow(); f.height = 600; add(f);
     table.reload();
+    });
   }
   if (tab === "sched") loadEvents();
   build();
@@ -3576,7 +3660,8 @@ async function tableApp() {
   await askPack();
   quietCheck();
   fetchCar();
-  await table.present(false);
+  if (startupSaved) refresh().catch((e) => { if (!appClosed) { busy = false; status = "Refresh failed: " + String(e.message || e); build(); } });
+  try { await table.present(false); } finally { appClosed = true; redraw.close(); drawingCache.clear(); }
   if (applyPendingRegionalSwitch()) await tableApp();
 }
 
@@ -3663,7 +3748,7 @@ function parseTrips(text) {
   return { trips: trips, problem: trips.length ? "" : "None of the trips could be read: " + skipped[0] + ". Nothing was imported.", skipped: skipped };
 }
 function tripLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), TRIP_LOG); }
-function readTrips() { try { const fm = FileManager.local(), o = JSON.parse(fm.readString(tripLogPath(fm))); return Array.isArray(o) ? o : []; } catch (e) { return []; } }
+function readTrips() { return NiroUI.read('trips:' + TRIP_LOG, () => { try { const fm = FileManager.local(), o = JSON.parse(fm.readString(tripLogPath(fm))); return Array.isArray(o) ? o : []; } catch (e) { return []; } }); }
 // Adds trips not already saved (a trip is known by when it started). Returns a sentence saying what happened.
 function importTrips(text) {
   const r = parseTrips(text);
@@ -3679,6 +3764,7 @@ function saveTrips(found, skipped) {
   });
   const fm = FileManager.local();
   fm.writeString(tripLogPath(fm), JSON.stringify(list.sort((x, y) => x.a - y.a).slice(-5000)));
+  NiroUI.invalidate('trips:' + TRIP_LOG);
   const same = found.length - added;
   return "✓ Imported " + added + (added === 1 ? " new trip" : " new trips") + (same ? ", " + same + " already saved" : "") + (filled ? " (regeneration added to " + filled + ")" : "") + "." + (skipped && skipped.length ? " Skipped " + skipped.length + ": " + skipped.slice(0, 3).join("; ") + "." : "");
 }
@@ -3720,12 +3806,14 @@ function wipeCarData() {
 }
 function chargeLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), CHARGE_LOG); }
 function readCharges() {
+  return NiroUI.read('charges:' + CHARGE_LOG, () => {
   try {
     const fm = FileManager.local(), o = JSON.parse(fm.readString(chargeLogPath(fm)));
     return { last: o.last || null, list: Array.isArray(o.list) ? o.list : [] };
   } catch (e) { return { last: null, list: [] }; }
+  });
 }
-function writeCharges(o) { const fm = FileManager.local(); fm.writeString(chargeLogPath(fm), JSON.stringify(o)); }
+function writeCharges(o) { const fm = FileManager.local(); fm.writeString(chargeLogPath(fm), JSON.stringify(o)); NiroUI.invalidate('charges:' + CHARGE_LOG); }
 // Adds one reading. Each observed charging start gets its own session, even before the battery rises.
 // Old records are preserved. A stop, unplug, drive or battery drop ends a session; timestamps are observations, not meter times.
 function addReading(log, d, s) {
@@ -4014,9 +4102,9 @@ let BATT_LOG = "niro_battery.json";
 const BATT_MAX = 3000;
 function battLogPath(fm) { return fm.joinPath(fm.documentsDirectory(), BATT_LOG); }
 function readBattery() {
-  try { const fm = FileManager.local(), o = JSON.parse(fm.readString(battLogPath(fm))); return Array.isArray(o) ? o : []; } catch (e) { return []; }
+  return NiroUI.read('battery:' + BATT_LOG, () => { try { const fm = FileManager.local(), o = JSON.parse(fm.readString(battLogPath(fm))); return Array.isArray(o) ? o : []; } catch (e) { return []; } });
 }
-function writeBattery(list) { const fm = FileManager.local(); fm.writeString(battLogPath(fm), JSON.stringify(list)); }
+function writeBattery(list) { const fm = FileManager.local(); fm.writeString(battLogPath(fm), JSON.stringify(list)); NiroUI.invalidate('battery:' + BATT_LOG); }
 // Adds a reading. Returns true when the log changed.
 function addBattery(list, d) {
   const t = Date.parse(d.updated), soc = num(d.soc);
@@ -4620,6 +4708,12 @@ async function pleosDashboard(client,options={}){
   const table=new UITable();table.showSeparators=false;
   const vehicle=client.vehicles.find(v=>v.vin===client.selected);
   let snapshot=null,tab='home',busy=false,closed=false,message='',exit=null,miles=options.miles===true,tripPage=0;
+  const drawers={car:niro=>Image.fromData(Data.fromBase64String(niro?CAR_B64S.white:LOGO_B64)),bar:(soc,charging)=>{
+    const dc=new DrawContext();dc.size=new Size(340,9);dc.opaque=false;dc.respectScreenScale=true;
+    dc.setFillColor(col(P.dim,.25));dc.fillRect(new Rect(0,0,340,9));
+    dc.setFillColor(socColor(soc,{charging:charging===true?'on':'off'}));dc.fillRect(new Rect(0,0,340*soc/100,9));return dc.getImage();
+  }};
+  const imageCache=typeof NiroUI!=='undefined'?NiroUI.images(drawers,()=>[client.ownerId,client.selected,IS_LIGHT,P],3):{get:(name,args)=>drawers[name](...args),clear(){}};
   const add=row=>{row.dismissOnSelect=false;row.backgroundColor=col(IS_LIGHT?'#f2f2f7':'#1c1c1e');table.addRow(row);return row;};
   const text=(title,sub='',size=15,color=P.text)=>{
     const row=new UITableRow();row.height=sub?64:44;
@@ -4683,7 +4777,7 @@ async function pleosDashboard(client,options={}){
       if(tab==='home'||m.charging!==true){
         try{
           const niro=/niro/i.test(m.model),row=new UITableRow();row.height=niro?150:85;
-          row.addImage(Image.fromData(Data.fromBase64String(niro?CAR_B64S.white:LOGO_B64))).centerAligned();add(row);
+          row.addImage(imageCache.get('car',[niro])).centerAligned();add(row);
           if(niro)text('Niro illustration','',11,P.dim);
         }catch(_){} // Missing artwork must not hide readings.
       }
@@ -4691,10 +4785,7 @@ async function pleosDashboard(client,options={}){
       const cell=row.addText(m.soc===null?'—':m.soc+'%');cell.titleFont=Font.boldSystemFont(54);
       cell.titleColor=socColor(m.soc,{charging:m.charging===true?'on':'off'});add(row);
       if(m.soc!==null){
-        const dc=new DrawContext();dc.size=new Size(340,9);dc.opaque=false;dc.respectScreenScale=true;
-        dc.setFillColor(col(P.dim,.25));dc.fillRect(new Rect(0,0,340,9));
-        dc.setFillColor(socColor(m.soc,{charging:m.charging===true?'on':'off'}));dc.fillRect(new Rect(0,0,340*m.soc/100,9));
-        const bar=new UITableRow();bar.height=24;bar.addImage(dc.getImage()).centerAligned();add(bar);
+        const bar=new UITableRow();bar.height=24;bar.addImage(imageCache.get('bar',[m.soc,m.charging])).centerAligned();add(bar);
       }
       source('Battery data','batteries',m);
     }
@@ -4748,10 +4839,9 @@ async function pleosDashboard(client,options={}){
     if(m.fetchedAt)text('Last fetched',m.fetchedAt+' · each section has its own vehicle timestamp',12,P.dim);
     table.reload();
   };
-  build();
   // One initial status read after explicit connection; no timer/background polling.
   const initial=refresh();
-  try{await table.present(false);}finally{closed=true;client.clear();}
+  try{await table.present(false);}finally{closed=true;imageCache.clear();client.clear();}
   // refresh catches its own errors; a late response cannot redraw a closed table.
   void initial;
   return exit;

@@ -29,7 +29,7 @@ function harness(replies=[ok({vehicles:[vehicle]}),...parts.map(k=>ok(data[k]))]
   kget(){assert.fail('Legacy credentials read');},loadDirect(){assert.fail('Legacy API called');},
   transport:async input=>{calls.push(input);assert(replies.length,'Unexpected request');const response=replies.shift();return typeof response==='function'?response():response;}
  });
- vm.runInContext(adapter+'\n'+source,c);
+ vm.runInContext(fs.readFileSync(path.join(root,'integrations/ui-performance.js'),'utf8')+'\n'+adapter+'\n'+source,c);
  const client=vm.runInContext('new PleosReadOnly.Client(transport)',c);client.now=()=>clock;client.token='private-token';client.vehicles=[{vin,label:'UK Niro',model:'Niro EV'}];client.select(vin);
  return {c,client,calls,tables,alerts,copies,replies,advance:()=>clock+=61000};
 }
