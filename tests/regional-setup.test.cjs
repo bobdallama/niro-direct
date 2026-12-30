@@ -39,7 +39,7 @@ test('More queues provider changes until the existing table has closed',async()=
  assert.equal(h.c.regionalProvider(),null);assert.equal(h.map.get(pending),'pleos');assert.equal(h.map.get('kia_user'),'owner');
  assert.equal(h.c.applyPendingRegionalSwitch(),true);assert.equal(h.c.regionalProvider(),'pleos');assert(!h.map.has(pending));
  assert.equal(h.c.applyPendingRegionalSwitch(),false);
- assert(source.includes('await table.present(false);\n  if (applyPendingRegionalSwitch()) await tableApp();'));
+ assert(source.includes('try { await table.present(false); } finally { appClosed = true; redraw.close(); drawingCache.clear(); }\n  if (applyPendingRegionalSwitch()) await tableApp();'));
 });
 test('cancel, same provider and invalid pending selection cannot change the active connection',async()=>{
  for(const choice of [-1,0]){const h=setup({choices:[choice]});assert.equal(await h.c.queueRegionalSwitch(),false);assert.equal(h.map.size,0);}

@@ -2,7 +2,7 @@
 
 Test versions of Niro Direct. They get less testing than the regular version, so something may not work, including climate starting by itself. For the regular version and all instructions, see the [main page](../README.md).
 
-**The newest beta is 2.0 beta 4**, with optional UK/Europe live-data widgets and trip-summary imports. The regular version is **1.8.1**. Stable code is unchanged.
+**This branch contains the 2.0 beta 5 performance test candidate.** The published beta remains **2.0 beta 4** and stable remains **1.8.1**. Artwork, typography, colors, controls and layout are preserved.
 
 ## UK/Europe widgets and trip imports (beta 4)
 
@@ -122,6 +122,7 @@ Try what applies to you, with the car parked outdoors. The same list is under Mo
 In More, tap **Beta updates** to turn it off. The app then offers to put the regular version back.
 
 ## Versions
+- **2.0-beta.5**: Performance candidate: open returning Kia accounts from a validated owner/vehicle cache while refreshing; reuse rendered headers/charts and per-render data reads; coalesce status redraws. Actions stay gated until the startup refresh succeeds. Cache changes are beta-only, with the same artwork, fonts, palette, controls and layout.
 - **2.0-beta.4**: UK/Europe: opt-in background status widgets with cache isolation and source timestamps; Driving imports up to seven UTC calendar days of reported Pleos trip summaries. Imports are separate by owner and vehicle; sampled odometer change is not guaranteed full-trip distance. No energy or efficiency is invented. Vehicle commands remain unavailable pending approved control API access. Tracks issues #13, #15 and #16.
 - **2.0-beta.3**: UK/Europe dashboard: after owner-key sign-in, show Home, Charge, Climate and vehicle-status pages with battery, range, reported AC/DC targets, charging state, odometer, doors, temperatures and per-section source times. Unknown and unavailable values stay explicit. One initial read, then manual refresh only. More has connection tools, units, redacted diagnostics and update checking. No vehicle commands, wake, imported sessions or live widgets.
 - **2.0-beta.2**: Move Batteries and efficiency directly onto the main Charge screen, above Charging settings, while idle or charging. It opens the existing battery logs, graphs and export screen; Back returns to Charge. Home GPS, electricity prices and low-rate hours remain under Charging settings. Keeps the UK/Europe read-only setup test.

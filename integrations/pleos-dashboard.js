@@ -31,6 +31,12 @@ async function pleosDashboard(client,options={}){
   const table=new UITable();table.showSeparators=false;
   const vehicle=client.vehicles.find(v=>v.vin===client.selected);
   let snapshot=null,tab='home',busy=false,closed=false,message='',exit=null,miles=options.miles===true,tripPage=0;
+  const drawers={car:niro=>Image.fromData(Data.fromBase64String(niro?CAR_B64S.white:LOGO_B64)),bar:(soc,charging)=>{
+    const dc=new DrawContext();dc.size=new Size(340,9);dc.opaque=false;dc.respectScreenScale=true;
+    dc.setFillColor(col(P.dim,.25));dc.fillRect(new Rect(0,0,340,9));
+    dc.setFillColor(socColor(soc,{charging:charging===true?'on':'off'}));dc.fillRect(new Rect(0,0,340*soc/100,9));return dc.getImage();
+  }};
+  const imageCache=typeof NiroUI!=='undefined'?NiroUI.images(drawers,()=>[client.ownerId,client.selected,IS_LIGHT,P],3):{get:(name,args)=>drawers[name](...args),clear(){}};
   const add=row=>{row.dismissOnSelect=false;row.backgroundColor=col(IS_LIGHT?'#f2f2f7':'#1c1c1e');table.addRow(row);return row;};
   const text=(title,sub='',size=15,color=P.text)=>{
     const row=new UITableRow();row.height=sub?64:44;
@@ -94,7 +100,7 @@ async function pleosDashboard(client,options={}){
       if(tab==='home'||m.charging!==true){
         try{
           const niro=/niro/i.test(m.model),row=new UITableRow();row.height=niro?150:85;
-          row.addImage(Image.fromData(Data.fromBase64String(niro?CAR_B64S.white:LOGO_B64))).centerAligned();add(row);
+          row.addImage(imageCache.get('car',[niro])).centerAligned();add(row);
           if(niro)text('Niro illustration','',11,P.dim);
         }catch(_){} // Missing artwork must not hide readings.
       }
@@ -102,10 +108,7 @@ async function pleosDashboard(client,options={}){
       const cell=row.addText(m.soc===null?'—':m.soc+'%');cell.titleFont=Font.boldSystemFont(54);
       cell.titleColor=socColor(m.soc,{charging:m.charging===true?'on':'off'});add(row);
       if(m.soc!==null){
-        const dc=new DrawContext();dc.size=new Size(340,9);dc.opaque=false;dc.respectScreenScale=true;
-        dc.setFillColor(col(P.dim,.25));dc.fillRect(new Rect(0,0,340,9));
-        dc.setFillColor(socColor(m.soc,{charging:m.charging===true?'on':'off'}));dc.fillRect(new Rect(0,0,340*m.soc/100,9));
-        const bar=new UITableRow();bar.height=24;bar.addImage(dc.getImage()).centerAligned();add(bar);
+        const bar=new UITableRow();bar.height=24;bar.addImage(imageCache.get('bar',[m.soc,m.charging])).centerAligned();add(bar);
       }
       source('Battery data','batteries',m);
     }
@@ -159,10 +162,9 @@ async function pleosDashboard(client,options={}){
     if(m.fetchedAt)text('Last fetched',m.fetchedAt+' · each section has its own vehicle timestamp',12,P.dim);
     table.reload();
   };
-  build();
   // One initial status read after explicit connection; no timer/background polling.
   const initial=refresh();
-  try{await table.present(false);}finally{closed=true;client.clear();}
+  try{await table.present(false);}finally{closed=true;imageCache.clear();client.clear();}
   // refresh catches its own errors; a late response cannot redraw a closed table.
   void initial;
   return exit;
