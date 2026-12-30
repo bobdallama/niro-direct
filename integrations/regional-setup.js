@@ -45,14 +45,10 @@ function applyPendingRegionalSwitch(){
 async function regionalEntryRoute(rawAction,input){
   if(regionalProvider()!=='pleos')return false;
   if(config.runsInWidget){
-    const widget=new ListWidget();widget.backgroundColor=col(P.bg1);
-    const title=widget.addText('UK/Europe · read-only');title.font=Font.semiboldSystemFont(15);title.textColor=col(P.text);
-    widget.addSpacer(8);
-    const sub=widget.addText('Open Niro Direct to connect and refresh status.');sub.font=Font.systemFont(12);sub.textColor=col(P.dim);
-    widget.url=URLScheme.forRunningScript();Script.setWidget(widget);return true;
+    Script.setWidget(await pleosLiveWidget());return true;
   }
   if(config.runsInApp===false||rawAction||input){
-    Script.setShortcutOutput('UK/Europe is a read-only test. Open Niro Direct for status. Vehicle controls, trip imports and Shortcut actions are not enabled for this connection.');return true;
+    Script.setShortcutOutput('UK/Europe is a read-only test. Open Niro Direct for status. Vehicle controls and Shortcut trip imports are not enabled. Use Driving in the app for Pleos trip summaries.');return true;
   }
   // Handle the app before the old provider selects a car or processes an import.
   if(!(await replaceOld()))await tableApp();

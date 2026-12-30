@@ -112,3 +112,17 @@ test('dashboard checks beta updates and uses the existing verified installer onl
  assert.deepEqual(requests,[true]);assert.equal(installed[0].v,'2.0-beta.4');assert(h.alerts.some(a=>a[0]==='Update installed'));
  h.tables[0].close();await done;
 });
+test('Driving imports reported trip summaries into separate storage and retains them on repeat import',async()=>{
+ const h=harness(),stored=new Map();
+ h.c.PLEOS_TEST_KEY='saved-key';h.c.Keychain={contains:k=>stored.has(k),get:k=>stored.get(k),set:(k,v)=>stored.set(k,v),remove:k=>stored.delete(k)};
+ vm.runInContext(fs.readFileSync(path.join(root,'integrations/pleos-extras.js'),'utf8'),h.c);h.client.ownerId='ownerA';
+ h.c.Alert=class{addAction(){}addCancelAction(){}async presentSheet(){return 0;}};
+ const done=h.c.pleosDashboard(h.client);await tick();const t=h.tables[0];await click(t,'Driving');assert(row(t,'Get trips'));
+ for(let i=0;i<2;i++){
+  h.advance();h.replies.push(ok({vehicles:[vehicle]}),ok({trips:[{triggerStartTime:at,tripLength:10000,odometer:{value:[10,12]}}]}));
+  await click(t,'Get trips');assert(row(t,at));assert.match(row(t,at).cells[0].sub,/2.0 km sampled odometer change · 10 s reported/);
+ }
+ const key=[...stored.keys()].find(k=>k.startsWith('niro-direct.pleos.trips.v1.'));assert(key);assert.equal(JSON.parse(stored.get(key)).length,1);assert(!stored.has('niro_trips.json'));
+ h.advance();h.replies.push({status:401,body:{}});await click(t,'Refresh');assert(!row(t,at));
+ t.close();await done;
+});

@@ -30,7 +30,7 @@ function pleosDashboardModel(snapshot,vehicle,miles=false,now=Date.now()){
 async function pleosDashboard(client,options={}){
   const table=new UITable();table.showSeparators=false;
   const vehicle=client.vehicles.find(v=>v.vin===client.selected);
-  let snapshot=null,tab='home',busy=false,closed=false,message='',exit=null,miles=options.miles===true;
+  let snapshot=null,tab='home',busy=false,closed=false,message='',exit=null,miles=options.miles===true,tripPage=0;
   const add=row=>{row.dismissOnSelect=false;row.backgroundColor=col(IS_LIGHT?'#f2f2f7':'#1c1c1e');table.addRow(row);return row;};
   const text=(title,sub='',size=15,color=P.text)=>{
     const row=new UITableRow();row.height=sub?64:44;
@@ -51,7 +51,7 @@ async function pleosDashboard(client,options={}){
   const open=name=>{tab=name;build();};
   const refresh=async()=>{
     if(busy||closed)return;busy=true;message='Getting Kia’s reported data…';build();
-    try{const result=await client.refresh();if(!closed){snapshot=result;message='';}}
+    try{const result=await client.refresh();if(!closed){snapshot=result;message='';if(typeof pleosUpdateWidgetCache==='function')pleosUpdateWidgetCache(client,result,miles);}}
     catch(e){if(!closed){if(e.kind==='auth')snapshot=null;message=(e.kind==='auth'?'Reconnect through More → Connection tools. ':snapshot?'Refresh failed; previous readings remain below. ':'')+(e.message||'Refresh failed.');}}
     finally{busy=false;if(!closed)build();}
   };
@@ -66,10 +66,29 @@ async function pleosDashboard(client,options={}){
     }catch(_){if(!closed)await pleosNote('Update unavailable','Could not check or install the update. Try again later.');}
     finally{busy=false;if(!closed)build();}
   };
+  const importHistory=async()=>{
+    const pick=new Alert();pick.title='Import Pleos trips';pick.message='Import up to seven UTC calendar days. Saves trip summaries for this account and vehicle on this phone. Odometer spans are sampled changes, not guaranteed full-trip distance. No energy or efficiency is inferred.';
+    pick.addAction('Last seven days');pick.addAction('Previous seven days');pick.addAction('Choose dates');pick.addCancelAction('Cancel');
+    const choice=await pick.presentSheet();if(choice<0||closed)return;
+    let range=pleosRecentTripRange(Date.now()-(choice===1?7*86400000:0));
+    if(choice===2){
+      const a=new Alert();a.title='UTC date range';a.message='Use YYYYMMDD. At most seven calendar days including both dates.';
+      a.addTextField('Start',range.start);a.addTextField('End',range.end);a.addAction('Import');a.addCancelAction('Cancel');
+      if(await a.presentAlert()<0||closed)return;range={start:a.textFieldValue(0).trim(),end:a.textFieldValue(1).trim()};
+    }
+    if(!PleosReadOnly.tripRange(range.start,range.end)){await pleosNote('Invalid dates','Choose at most seven UTC calendar days in YYYYMMDD format.');return;}
+    busy=true;message='Importing Pleos operation data…';build();
+    try{
+      const result=await client.fetchTrips(range.start,range.end);if(closed)return;
+      const saved=pleosSaveTrips(client,result.trips);tripPage=0;
+      message=result.trips.length?'Imported '+result.trips.length+' trip summaries · '+saved.length+' saved'+(result.skipped?' · '+result.skipped+' skipped':''): 'No trip data returned for those dates. Saved trips remain.';
+    }catch(e){if(!closed)message=e.code==='4045'?'No trip data available. Check connected-service/ePrivacy settings and try another date range. Saved trips remain.':'Trip import failed. Saved trips remain. '+(e.message||'Try again later.');}
+    finally{busy=false;if(!closed)build();}
+  };
   const build=()=>{
     if(closed)return;table.removeAllRows();const m=pleosDashboardModel(snapshot,vehicle,miles);
     if(tab!=='home')action('‹ Back','',()=>open('home'));
-    heading(tab==='home'?m.name:{charge:'Charge',climate:'Climate',status:'Vehicle status',more:'More'}[tab], 'UK/Europe · read-only');
+    heading(tab==='home'?m.name:{charge:'Charge',climate:'Climate',status:'Vehicle status',driving:'Driving',more:'More'}[tab], 'UK/Europe · read-only');
     if(message)text(message,'',13,P.amber);
     if(tab==='home'||tab==='charge'){
       if(tab==='home'||m.charging!==true){
@@ -96,6 +115,7 @@ async function pleosDashboard(client,options={}){
       action('Charge','Battery, reported limits and charging status',()=>open('charge'));
       action('Climate','Reported state and temperatures',()=>open('climate'));
       action('Vehicle status','Doors, ignition, odometer and last position',()=>open('status'));
+      action('Driving','Import trip summaries from Pleos',()=>open('driving'));
       action('More','Connection, units, data sources and updates',()=>open('more'));
     }else if(tab==='charge'){
       for(const pair of m.charge)kv(...pair);
@@ -109,10 +129,27 @@ async function pleosDashboard(client,options={}){
       text('Door controls unavailable','A closed door is not proof that it is locked.',13,P.dim);
       kv('Location',m.locationText);source('Location data','locations',m);
       if(m.location)action('Show last reported position','Coordinates stay on your phone; no map opens.',()=>pleosNote('Last reported position',m.location.latitude+', '+m.location.longitude+'\n'+m.observed('locations')));
+    }else if(tab==='driving'){
+      action('Get trips','Choose up to seven UTC calendar days',importHistory);
+      const trips=pleosReadTrips(client),from=tripPage*25;
+      text('Saved trip summaries',trips.length+' retained for this account and vehicle · latest 500 maximum',13,P.dim);
+      for(const t of trips.slice(from,from+25)){
+        const km=t.sampledKm,dist=km===null||km===undefined?'Sampled distance unavailable':(miles?km/1.609344:km).toFixed(1)+(miles?' mi':' km')+' sampled odometer change';
+        const duration=t.durationMs===null?'Duration not supplied':t.durationMs<60000?Math.round(t.durationMs/1000)+' s reported':Math.round(t.durationMs/60000)+' min reported';
+        text(t.start,dist+' · '+duration,15);
+      }
+      if(from+25<trips.length)action('Older trips','',()=>{tripPage++;build();});
+      if(tripPage)action('Newer trips','',()=>{tripPage--;build();});
+      text('About these trips','Distance is the first-to-last reported odometer span. Missing or decreasing samples stay unknown. Energy, efficiency and routes are not supplied.',12,P.dim);
+      if(trips.length)action('Clear imported trips','Only removes this account/vehicle’s Pleos summaries',async()=>{
+        const a=new Alert();a.title='Clear these trips?';a.message='This cannot be undone.';a.addDestructiveAction('Clear');a.addCancelAction('Cancel');
+        if(await a.presentAlert()===0&&!closed){Keychain.set(pleosTripKey(client),'[]');tripPage=0;build();}
+      });
     }else{
       text('Niro Direct '+verText(APP_VERSION),'Official Pleos owner-data connection · no vehicle wake requests',15);
       action('Distance units: '+(miles?'miles':'km'),'Changes display only',()=>{miles=!miles;build();});
       action('Connection tools','Reconnect, select a vehicle, manage or forget the Pleos key',()=>{exit='account';},true);
+      action('Live widgets','Enable or disable background status reads for this vehicle',()=>pleosConfigureWidgets(client,snapshot,miles));
       action('Change account region','Existing account settings and history stay saved',()=>{exit='switch-region';},true);
       action('Check for updates','Includes new beta versions',update);
       if(snapshot)action('Copy redacted test summary','Excludes names, VIN, GPS, credentials and raw responses',async()=>{Pasteboard.copy(PleosReadOnly.redactedSummary(snapshot));await pleosNote('Copied','Review the redacted summary before sharing.');});

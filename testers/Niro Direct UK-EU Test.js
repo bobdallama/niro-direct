@@ -70,14 +70,38 @@ const PleosReadOnly = (() => {
       status:typeof e?.status==='number'?e.status:null,code:typeof e?.code==='string'&&/^\d{3,6}$/.test(e.code)?e.code:null};
   }
   function allowed(method,path){
+    const history=path.match(/^\/v1\/vehicles\/[A-Z0-9]{17}\/driving\/data\?startDate=(\d{8})&endDate=(\d{8})&zoneId=UTC$/);
+    if(method==='GET'&&history)return !!tripRange(history[1],history[2]);
     return method==='POST'&&path==='/v1/auth/personal-token' ||
       method==='GET'&&(path==='/v1/vehicles/consent'||/^\/v1\/vehicles\/[A-Z0-9]{17}\/(batteries|powertrains|locations|driving|status)$/.test(path));
+  }
+  function tripRange(start,end){
+    const date=s=>{
+      if(typeof s!=='string'||!/^\d{8}$/.test(s))return null;
+      const iso=s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8),n=Date.parse(iso+'T00:00:00Z');
+      return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===iso?n:null;
+    };
+    const a=date(start),b=date(end);return a!==null&&b!==null&&a<=b&&b-a<=6*86400000?{start,end}:null;
+  }
+  function normalizeTrips(data){
+    if(!object(data)||!Array.isArray(data.trips)||data.trips.length>2000)throw failure('shape','Unexpected trip-data response.');
+    const trips=[],seen=new Set();let skipped=0;
+    for(const raw of data.trips){
+      const start=timestamp(raw?.triggerStartTime);if(!start||seen.has(start)){skipped++;continue;}seen.add(start);
+      const durationMs=numeric(raw.tripLength,0,7*86400000),all=raw.odometer?.value;
+      let sampledKm=null,firstKm=null,lastKm=null;
+      if(Array.isArray(all)&&all.length>=2&&all.length<=100000&&all.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1677721.4)&&all.every((v,i)=>!i||v>=all[i-1])){
+        firstKm=all[0];lastKm=all[all.length-1];sampledKm=lastKm-firstKm;
+      }
+      trips.push({start,durationMs,end:durationMs===null?null:new Date(Date.parse(start)+durationMs).toISOString(),firstKm,lastKm,sampledKm});
+    }
+    return {trips:trips.sort((a,b)=>a.start.localeCompare(b.start)),skipped};
   }
   class Client{
     constructor(transport,now=()=>Date.now()){
       this.transport=transport;this.now=now;this.clear();
     }
-    clear(){this.token=null;this.vehicles=[];this.selected=null;this.nextRefreshAt=0;}
+    clear(){this.token=null;this.ownerId=null;this.vehicles=[];this.selected=null;this.nextRefreshAt=0;this.nextTripAt=0;}
     async request(method,path,body){
       if(!allowed(method,path))throw failure('route','This tester only supports documented status reads.');
       const headers={'Accept':'application/json','Content-Type':'application/json','Brand':'kia'};
@@ -110,6 +134,7 @@ const PleosReadOnly = (() => {
           throw failure('auth','Pleos returned no usable access token.');
         this.token=data.accessToken;
         await this.listVehicles();
+        this.ownerId=clientId.trim();
         return this.vehicles;
       }catch(e){this.clear();throw e;}
     }
@@ -131,7 +156,19 @@ const PleosReadOnly = (() => {
       if(!this.vehicles.some(v=>v.vin===vin))throw failure('auth','Select a vehicle returned by this Pleos account.');
       this.selected=vin;
     }
-    async refresh(){
+    async fetchTrips(start,end){
+      if(!tripRange(start,end))throw failure('route','Choose at most seven UTC calendar days.');
+      if(!this.selected||!this.token)throw failure('auth','Connect and select a vehicle first.');
+      if(this.now()<this.nextTripAt)throw failure('wait','Wait one minute between trip imports.');
+      const vin=this.selected;this.nextTripAt=this.now()+60000;
+      await this.listVehicles();
+      if(this.selected!==vin||!this.token)throw failure('auth','Vehicle selection changed. Reconnect first.');
+      const data=await this.request('GET','/v1/vehicles/'+vin+'/driving/data?startDate='+start+'&endDate='+end+'&zoneId=UTC');
+      if(this.selected!==vin||!this.token)throw failure('auth','Vehicle selection changed. Nothing was imported.');
+      const result=normalizeTrips(data),inRange=t=>{const day=t.start.slice(0,10).replace(/-/g,'');return day>=start&&day<=end;};
+      const trips=result.trips.filter(inRange);return {trips,skipped:result.skipped+result.trips.length-trips.length};
+    }
+    async refresh(mode='status'){
       if(!this.selected||!this.token)throw failure('auth','Connect and select a vehicle first.');
       if(this.now()<this.nextRefreshAt)throw failure('wait','Wait one minute between tester refreshes.');
       const vin=this.selected;
@@ -140,14 +177,15 @@ const PleosReadOnly = (() => {
       await this.listVehicles();
       if(!this.vehicles.some(v=>v.vin===vin))throw failure('auth','The selected vehicle is no longer in this account.');
       const snapshot={provider:'pleos-kia-europe',version:'0.1.0',fetchedAt:new Date(this.now()).toISOString(),sections:{}};
-      for(let i=0;i<SECTIONS.length;i++){
-        const section=SECTIONS[i];
+      const reads=mode==='widget'?['batteries','powertrains']:SECTIONS;
+      for(let i=0;i<reads.length;i++){
+        const section=reads[i];
         try{snapshot.sections[section]={available:true,value:normalize(section,await this.request('GET','/v1/vehicles/'+vin+'/'+section),this.now())};}
         catch(e){
           if(e.kind==='auth')throw e;
           snapshot.sections[section]={available:false,error:safeError(e)};
           if(e.kind==='rate'){
-            for(const rest of SECTIONS.slice(i+1))snapshot.sections[rest]={available:false,error:{kind:'not-requested',status:null,code:null}};
+            for(const rest of reads.slice(i+1))snapshot.sections[rest]={available:false,error:{kind:'not-requested',status:null,code:null}};
             break;
           }
         }
@@ -168,14 +206,14 @@ const PleosReadOnly = (() => {
         soc:snapshot.sections.batteries.value.soc,charging:snapshot.sections.batteries.value.charging,
         targetAC:snapshot.sections.batteries.value.targetAC,targetDC:snapshot.sections.batteries.value.targetDC}:null},null,2);
   }
-  return {Client,normalize,freshness,distance,redactedSummary,safeError};
+  return {Client,normalize,freshness,distance,redactedSummary,safeError,tripRange,normalizeTrips};
 })();
 if(typeof module!=='undefined'&&typeof require==='function')module.exports=PleosReadOnly;
 
 // Separate UK/EU tester: does not use or change Niro Direct's account/history.
 const PLEOS_TEST_KEY='niro-direct.pleos-kia-europe.tester.v1';
 async function pleosTransport(input){
-  const r=new Request(input.url);r.method=input.method;r.headers=input.headers;r.timeoutInterval=30;r.onRedirect=()=>null;
+  const r=new Request(input.url);r.method=input.method;r.headers=input.headers;r.timeoutInterval=typeof input.timeoutSeconds==='number'&&Number.isFinite(input.timeoutSeconds)?Math.max(1,Math.min(30,input.timeoutSeconds)):30;r.onRedirect=()=>null;
   if(input.body!==undefined)r.body=JSON.stringify(input.body);
   const text=await r.loadString();let body;try{body=JSON.parse(text);}catch(_){body=null;}
   return {status:r.response.statusCode,body};
@@ -218,7 +256,7 @@ async function pleosMain(options={}){
   let startConnect=options.startConnect===true;
   while(true){
     const a=new Alert();a.title=options.embedded?'Niro Direct · UK/Europe (read-only test)':'Niro Direct UK/EU Test 0.1.0';
-    a.message='Official Pleos owner-key API · read-only. Status is the latest data Kia supplied, not a request to wake the car. No controls, costs or history imports. Manual refresh only.';
+    a.message=options.dashboard?'Official Pleos owner-key API · read-only. Connect to open the dashboard. Driving tests trip-summary imports; More has optional live-data widgets. Vehicle controls remain unavailable.':'Official Pleos owner-key API · read-only. Status is the latest data Kia supplied, not a request to wake the car. No controls, costs or history imports. Manual refresh only.';
     a.addAction(saved?'Connect with saved Pleos key':'Connect with Pleos key');
     a.addAction('Use a different Pleos key');a.addAction('Select vehicle');a.addAction('Refresh status');
     a.addAction('View last result');a.addAction('Show last reported location');a.addAction('Copy redacted test summary');
@@ -242,7 +280,7 @@ async function pleosMain(options={}){
         // Retain the same saved key across a temporary connection failure.
         const sameSaved=choice===0&&credentials===saved;
         client.clear();last=null;
-        if(!sameSaved){saved=null;if(Keychain.contains(PLEOS_TEST_KEY))Keychain.remove(PLEOS_TEST_KEY);}
+        if(!sameSaved){saved=null;if(typeof pleosForgetWidgets==='function')pleosForgetWidgets();if(Keychain.contains(PLEOS_TEST_KEY))Keychain.remove(PLEOS_TEST_KEY);}
         const vehicles=await client.connect(credentials.clientId,credentials.clientSecret);
         if(remember){Keychain.set(PLEOS_TEST_KEY,JSON.stringify(credentials));saved=credentials;}
         if(!vehicles.length){await pleosNote('No vehicles returned','Confirm the vehicle was linked to the Kia account when this Pleos key was issued. A later-added vehicle can require reissuing the key.');continue;}
@@ -281,6 +319,7 @@ async function pleosMain(options={}){
         help.addAction('Open official instructions');help.addCancelAction('Close');
         if(await help.presentAlert()===0)Safari.open('https://document.pleos.ai/en/api-reference/vehicle-data-api/getting-started/for-private-users/request-my-vehicle-api-key');
       }else if(choice===9){
+        if(typeof pleosForgetWidgets==='function')pleosForgetWidgets();
         client.clear();last=null;saved=null;if(Keychain.contains(PLEOS_TEST_KEY))Keychain.remove(PLEOS_TEST_KEY);
         await pleosNote('Forgot tester credentials','Local tester credentials removed. To revoke the key itself, use Pleos. Niro Direct settings and history are unchanged.');
       }else if(choice===10&&options.allowRegionSwitch){
