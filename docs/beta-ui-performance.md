@@ -1,6 +1,6 @@
-# Beta 5 performance candidate
+# Beta 5 performance
 
-Scope: the approved startup, redraw and repeated-read changes only. Stable 1.8.1 and the public beta 4 remain unchanged. No network-request deduplication, provider permission changes, artwork compression or layout redesign is included.
+Scope: the approved startup, redraw and repeated-read changes only. Stable 1.8.1 remains unchanged. Published in 2.0-beta.5. No network-request deduplication, provider permission changes, artwork compression or layout redesign is included.
 
 ## Opening
 
@@ -10,7 +10,7 @@ New or untrusted caches use the original network-first path. Older caches gain a
 
 Vehicle actions are gated until the initial cached startup refresh succeeds. Normal post-command verification remains unchanged. Sign-in/out and car/connection switching wait for pending work, preventing an account change from racing the startup read. Late results cannot redraw a closed table.
 
-The UK/EU dashboard already presents before status loading. This candidate removes its redundant first build and reuses its identical artwork/bar images; it retains the same read-only/provider behavior.
+The UK/EU dashboard already presents before status loading. This beta removes its redundant first build and reuses its identical artwork/bar images; it retains the same read-only/provider behavior.
 
 ## Rendering and reads
 
@@ -39,4 +39,4 @@ Run `node scripts/embed-pleos-in-app.cjs` and `node --test tests/*.test.cjs`. Al
 
 New checks cover first presentation before a pending status request, owner/vehicle matching, action gating after a failed refresh, late-close behavior, scoped read invalidation, bounded bitmap reuse, redraw cancellation, and owner changes during status loading.
 
-On iPhone, compare beta 4 and the candidate using the same account, history and network. First complete one status read in beta 5, then close/reopen and separately compare time to the first screen versus time to refreshed data. Check Charge, limits, graphs, Back/scroll position, receipts and saved prices. Try a failed startup refresh and reconnect, and verify that the same look and layout are retained. Stable/public publication is a separate step after review.
+On iPhone, compare beta 4 and beta 5 using the same account, history and network. First complete one status read in beta 5, then close/reopen and separately compare time to the first screen versus time to refreshed data. Check Charge, limits, graphs, Back/scroll position, receipts and saved prices. Try a failed startup refresh and reconnect, and verify that the same look and layout are retained. Device acceptance remains open in tracking issue #18.
