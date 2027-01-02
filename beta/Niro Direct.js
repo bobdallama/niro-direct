@@ -6,9 +6,10 @@
 // First launch offers existing Kia sign-in or the UK/Europe Pleos read-only test.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "2.0-beta.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "2.0-beta.6"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Developer diagnostics: API Explorer runs a read-only, no-wake inventory of owner-authorized Kia responses, counts unexplained fields and exports a recursively redacted diagnostic. No experimental vehicle commands are included.",
   "Performance: returning Kia accounts can open from owner/vehicle-validated saved data while status refreshes. Header/chart images and per-render settings/history reads are reused. Status updates are coalesced. The existing artwork, fonts, colors, charge-limit controls and layout stay the same.",
   "UK/Europe test: opt-in live-data widgets use a remembered owner key, cached status and source timestamps. Driving can import seven UTC days of Pleos trip summaries, stored separately by owner and vehicle. Controls still require separate approved API access.",
   "UK/Europe: the Pleos owner-key connection now opens Home, Charge, Climate and vehicle-status pages in the app. Reported readings have individual source timestamps. Limits and climate are read-only; unavailable values stay unknown. More has connection tools, units and update checking.",
@@ -48,6 +49,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "API Explorer: with the car off/asleep, run More → Update car data → API Explorer (read-only). Confirm it reports endpoints/fields and that the copied diagnostic contains no VIN, account identifiers, tokens or coordinates. Repeat later with READY only after the asleep scan is saved.",
   "Performance: after one successful status read, close and reopen on a slow connection. Confirm saved data appears with its source time, Refresh completes, actions wait for that first refresh, and account/car switches never reuse another car’s cached data. Compare fonts, colors, limits, navigation and graphs with beta 4.",
   "Setup: select UK/Europe, connect using a Pleos owner key, select a vehicle and refresh. Try Cancel and Change account region. Existing account data must stay intact, and UK/EU mode must never send legacy widget or Shortcut commands.",
   "Session graphs: check reported dots and solid lines, calculated energy's hollow dots and dotted lines, long blank gaps and the help popup. Energy needs a saved battery size; power is never reconstructed.",
