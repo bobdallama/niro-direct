@@ -6,9 +6,10 @@
 // First launch offers existing Kia sign-in or the UK/Europe Pleos read-only test.
 // Unofficial: this uses the same web service as Kia's own app. Kia can change it at any time.
 
-const APP_VERSION = "2.0-beta.5"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
+const APP_VERSION = "2.0-beta.6"; // shown at the bottom of More. Changes are listed in the README. Betas look like "1.4-beta.1".
 // Shown by What's new in More. Update it with every version, together with the README.
 const WHATS_NEW = [
+  "Developer diagnostics: API Explorer runs a read-only, no-wake inventory of owner-authorized Kia responses, counts unexplained fields and exports a recursively redacted diagnostic. No experimental vehicle commands are included.",
   "Performance: returning Kia accounts can open from owner/vehicle-validated saved data while status refreshes. Header/chart images and per-render settings/history reads are reused. Status updates are coalesced. The existing artwork, fonts, colors, charge-limit controls and layout stay the same.",
   "UK/Europe test: opt-in live-data widgets use a remembered owner key, cached status and source timestamps. Driving can import seven UTC days of Pleos trip summaries, stored separately by owner and vehicle. Controls still require separate approved API access.",
   "UK/Europe: the Pleos owner-key connection now opens Home, Charge, Climate and vehicle-status pages in the app. Reported readings have individual source timestamps. Limits and climate are read-only; unavailable values stay unknown. More has connection tools, units and update checking.",
@@ -48,6 +49,7 @@ const WHATS_NEW = [
 ];
 // Shown under What's new in beta versions only. Update it with each beta.
 const TEST_LIST = [
+  "API Explorer: with the car off/asleep, run More → Update car data → API Explorer (read-only). Confirm it reports endpoints/fields and that the copied diagnostic contains no VIN, account identifiers, tokens or coordinates. Repeat later with READY only after the asleep scan is saved.",
   "Performance: after one successful status read, close and reopen on a slow connection. Confirm saved data appears with its source time, Refresh completes, actions wait for that first refresh, and account/car switches never reuse another car’s cached data. Compare fonts, colors, limits, navigation and graphs with beta 4.",
   "Setup: select UK/Europe, connect using a Pleos owner key, select a vehicle and refresh. Try Cancel and Change account region. Existing account data must stay intact, and UK/EU mode must never send legacy widget or Shortcut commands.",
   "Session graphs: check reported dots and solid lines, calculated energy's hollow dots and dotted lines, long blank gaps and the help popup. Energy needs a saved battery size; power is never reconstructed.",
@@ -1811,6 +1813,59 @@ const nz = (v, f) => (v === undefined || v === null ? f : v);
 
 // Turns Kia's cached status into the same shape the screens already use.
 // Testing: things Kia sends that the app doesn't use yet. Only these fields are read, so nothing here identifies the owner or car.
+
+// Read-only API Explorer: captures broad owner-authorized Kia responses for diagnostics.
+// It never sends a remote-control command or requests a vehicle wake-up.
+function apiDiagSensitiveKey(k) {
+  return /(^|_)(vin|vinkey|vehiclekey|vehicleid|vehicleidentifier|deviceid|clientuuid|sid|xid|rmtoken|token|password|pass|pin|email|phone|latitude|longitude|lat|lon|coord|address|cookie|authorization)($|_)/i.test(String(k || ""));
+}
+function apiDiagRedact(value, key) {
+  if (apiDiagSensitiveKey(key)) return "<redacted>";
+  if (Array.isArray(value)) return value.map((v) => apiDiagRedact(v, ""));
+  if (value && typeof value === "object") {
+    const out = {};
+    Object.keys(value).forEach((k) => { out[k] = apiDiagRedact(value[k], k); });
+    return out;
+  }
+  if (typeof value === "string") {
+    if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(value)) return "<redacted-vin>";
+    if (/^Bearer\s+/i.test(value)) return "<redacted-token>";
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return "<redacted-email>";
+  }
+  return value;
+}
+function apiDiagFlatten(value, path, rows) {
+  path = path || ""; rows = rows || [];
+  if (Array.isArray(value)) { if (!value.length) rows.push(path); value.forEach((v, i) => apiDiagFlatten(v, path + "[" + i + "]", rows)); return rows; }
+  if (value && typeof value === "object") { const ks = Object.keys(value); if (!ks.length) rows.push(path); ks.forEach((k) => apiDiagFlatten(value[k], path ? path + "." + k : k, rows)); return rows; }
+  rows.push(path); return rows;
+}
+const API_DIAG_KNOWN = ["batteryStatus","drvDistance","rangeByFuel","evModeRange","batteryPlugin","batteryCharge","realTimePower","remainChargeTime","targetSOC","doorStatus","doorLock","climate","airTemp","tirePressure","activeDTC","mileage","nextServiceMile","location","syncDate","maintenance","vehicleDetail","vehicleFeature","remoteFeature","enrollment","washerFluidStatus","breakOilStatus","brakeOilStatus","smartKeyBatteryWarning","windowOpen","windowStatus","batteryPrecondition","heatVentSeat","heatingAccessory"];
+const apiDiagKnown = (p) => API_DIAG_KNOWN.some((k) => String(p).toLowerCase().indexOf(k.toLowerCase()) >= 0);
+async function apiDiagRead(name, fn) {
+  const started = Date.now();
+  try { const r = await fn(); return { name: name, ok: true, code: r && r.code !== undefined ? r.code : null, ms: Date.now() - started, body: apiDiagRedact(r && r.json !== undefined ? r.json : r, "") }; }
+  catch (e) { return { name: name, ok: false, ms: Date.now() - started, error: String(e && (e.message || e) || "Unknown error") }; }
+}
+async function kiaApiDiagnostic() {
+  if (regionalProvider() === "pleos") throw new Error("This scan is for the existing US/Canada Kia connection. UK/Europe already has its own read-only field explorer.");
+  if (!kget(KK.sid)) await kiaLogin(true);
+  if (!kget(KK.vin)) await kiaVehicle();
+  const scan = { format: "niro-direct-api-explorer", version: "0.1.0", appVersion: APP_VERSION, createdAt: new Date().toISOString(), mode: "read-only-no-wake", reads: [] };
+  scan.reads.push(await apiDiagRead("vehicle-list", () => kiaRaw("ownr/gvl", "GET", undefined, { sid: kget(KK.sid) })));
+  scan.reads.push(await apiDiagRead("vehicle-info-full", () => kiaCall("cmm/gvi", "POST", () => ({
+    vehicleConfigReq: { airTempRange: "1", maintenance: "1", seatHeatCoolOption: "1", vehicle: "1", vehicleFeature: "1" },
+    vehicleInfoReq: { drivingActivty: "1", dtc: "1", enrollment: "1", functionalCards: "1", location: "1", vehicleStatus: "1", weather: "1" },
+    vinKey: [kget(KK.vin)]
+  }))));
+  scan.reads.push(await apiDiagRead("charge-targets", () => kiaCall("evc/gts", "GET")));
+  const paths = [];
+  scan.reads.forEach((r) => { if (r.ok && r.body) apiDiagFlatten(r.body, r.name, paths); });
+  const unknown = paths.filter((p) => !apiDiagKnown(p));
+  scan.summary = { endpoints: scan.reads.length, successful: scan.reads.filter((r) => r.ok).length, failed: scan.reads.filter((r) => !r.ok).length, fields: paths.length, known: paths.length - unknown.length, unknown: unknown.length, unknownPaths: unknown.slice(0, 500) };
+  return scan;
+}
+
 async function kiaExtra() {
   const r = await kiaCall("cmm/gvi", "POST", () => ({
     vehicleConfigReq: { airTempRange: "0", maintenance: "1", seatHeatCoolOption: "1", vehicle: "1", vehicleFeature: "1" },
@@ -2409,7 +2464,7 @@ async function tableApp() {
   };
   const carRow = () => { if (multiCars()) setting("Car " + SLOT + ": " + CAR_NAME, "Tap to switch cars", col(P.cyan), switchCar); };
   const carsRow = () => setting("Multiple cars: " + (multiCars() ? "on" : "off"), multiCars() ? "Tap to go back to one car" : "For accounts with more than one Kia", null, setupCars);
-  const goBack = () => { tab = chargeBackTab(tab, sessionFrom) || (tab === "carcolor" || tab === "calpick" || tab === "setup" || tab === "whatsnew" || tab === "extra" ? "more" : "home"); build(); };
+  const goBack = () => { tab = chargeBackTab(tab, sessionFrom) || (tab === "carcolor" || tab === "calpick" || tab === "setup" || tab === "whatsnew" || tab === "extra" || tab === "apiexplorer" ? "more" : "home"); build(); };
   // Scriptable tables can't keep a row in place while scrolling, so each screen also ends with a Back button.
   const bottomBack = () => {
     const r = new UITableRow(); r.height = 52;
@@ -3477,6 +3532,38 @@ async function tableApp() {
       setStatus("✓ Copied");
     });
   };
+  let apiScan = null, apiScanSeq = 0;
+  const openApiExplorer = async () => {
+    const n = ++apiScanSeq, car = SLOT;
+    tab = "apiexplorer"; apiScan = null; setStatus("Running read-only scan…");
+    working++;
+    let scan, err;
+    try { scan = await kiaApiDiagnostic(); } catch (e) { err = e; } finally { working--; }
+    if (n !== apiScanSeq || car !== SLOT || tab !== "apiexplorer") return;
+    if (err) setStatus("✕ " + String(err && err.message || err)); else { apiScan = { car: car, scan: scan }; setStatus(""); build(); }
+  };
+  const apiExplorerTab = () => {
+    homeBtn();
+    btn("← Back to settings", "", null, () => { tab = "more"; status = ""; build(); });
+    section("API Explorer");
+    const info = new UITableRow(); info.height = 72;
+    const ic = info.addText("Read-only diagnostic", "Reads Kia's saved owner-authorized data. It does not send lock, climate, charging or wake commands.");
+    ic.titleFont = Font.semiboldSystemFont(16); ic.titleColor = col(P.text); ic.subtitleFont = Font.systemFont(13); ic.subtitleColor = col(P.dim); add(info);
+    if (!apiScan || apiScan.car !== SLOT) return;
+    const s = apiScan.scan.summary;
+    setting("Endpoints", s.successful + " successful · " + s.failed + " unavailable", null, null);
+    setting("Fields found", String(s.fields), null, null);
+    setting("Unexplained paths", String(s.unknown), "Candidates for investigation; not automatically new features", s.unknown ? col(P.amber) : null, null);
+    section("Reads");
+    apiScan.scan.reads.forEach((r) => setting(r.name, r.ok ? "HTTP " + (r.code || "OK") + " · " + r.ms + " ms" : r.error, r.ok ? col(P.green) : col(P.amber), null));
+    btn("Copy redacted diagnostic", "VIN, account identifiers, tokens, coordinates and credentials are removed", col(P.cyan), () => {
+      Pasteboard.copy(JSON.stringify(apiDiagRedact(apiScan.scan, ""), null, 2));
+      setStatus("✓ Redacted diagnostic copied");
+    });
+    if (s.unknownPaths.length) btn("Copy unexplained field paths", "Names only; no values or identifiers", col(P.cyan), () => {
+      Pasteboard.copy(s.unknownPaths.join("\n")); setStatus("✓ Field paths copied");
+    });
+  };
   const moreTab = () => {
     if (!d.empty) homeBtn();
     const account = () => {
@@ -3581,7 +3668,10 @@ async function tableApp() {
       putSet(s); build();
     });
     foldSection("Update car data");
-    if (/beta/.test(APP_VERSION) && !d.empty) setting("Extra data (testing)", "What else Kia sends about your car. Does not wake it.", null, openExtra);
+    if (/beta/.test(APP_VERSION) && !d.empty) {
+      setting("Extra data (testing)", "What else Kia sends about your car. Does not wake it.", null, openExtra);
+      setting("API Explorer (read-only)", "Inventories raw Kia fields, redacts identifiers, and does not wake the car.", null, openApiExplorer);
+    }
     setting("Refresh", "Reads Kia's saved data. Does not wake the car.", null, refresh);
     setting("Refresh from the car", "Asks the car for fresh data. Wakes it and uses a little 12V battery.", col(P.amber), async () => {
       if (!(await confirm("Refresh from the car?", "This wakes the car and uses a little 12V battery. Do not use it often." + WAKE, "Refresh", false))) return;
@@ -3641,7 +3731,7 @@ async function tableApp() {
   function buildRest() {
     if (appClosed) return;
     return NiroUI.frame(() => {
-    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "chargelimits") chargeLimitsRows(); else if (tab === "chargesettings") chargingSettingsTab(); else if (tab === "chargeprices") chargingPricesTab(); else if (tab === "chargelow") lowRate(true); else if (tab === "batteryeff") batteryUse(true); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "trips") tripsTab(); else if (tab === "session") chargeSessionTab(); else if (tab === "chargegraphs") chargeGraphsTab(); else if (tab === "charges") allChargesTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else moreTab(); }
+    if (!d.empty) { if (tab === "home") { carRow(); homeTab(); } else if (tab === "charge") chargeTab(); else if (tab === "chargelimits") chargeLimitsRows(); else if (tab === "chargesettings") chargingSettingsTab(); else if (tab === "chargeprices") chargingPricesTab(); else if (tab === "chargelow") lowRate(true); else if (tab === "batteryeff") batteryUse(true); else if (tab === "pre") preTab(); else if (tab === "sched") schedTab(); else if (tab === "calpick") calPickTab(); else if (tab === "lock") lockTab(); else if (tab === "trips") tripsTab(); else if (tab === "session") chargeSessionTab(); else if (tab === "chargegraphs") chargeGraphsTab(); else if (tab === "charges") allChargesTab(); else if (tab === "carcolor") carColorTab(); else if (tab === "setup") setupTab(); else if (tab === "whatsnew") whatsNewTab(); else if (tab === "extra") extraTab(); else if (tab === "apiexplorer") apiExplorerTab(); else moreTab(); }
     else if (tab === "whatsnew") whatsNewTab(); else { carRow(); moreTab(); }
     if (!d.empty && ["home", "charge", "chargelimits", "pre", "lock", "sched", "session", "chargegraphs"].indexOf(tab) >= 0) refreshRow(); // More has its own
     if (!d.empty && tab !== "home") bottomBack();
